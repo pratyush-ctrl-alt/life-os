@@ -1,0 +1,80 @@
+{
+  "about": "December 2026 season. Loaded from Season > New season > Start from a file, never written into code. Every value here can be changed in the app afterwards. Sources: LifeOS workbook (Season 1 Plan, Weekly Tracker, Graduated Habits), the planning chat, and proposals marked as such in the spec.",
+  "season": {
+    "name": "December 2026",
+    "start": "2026-11-30",
+    "end": "2027-01-03",
+    "trackers": { "food": true, "training": true, "sleep": true, "body": true, "steps": false },
+    "counts_threshold": 80
+  },
+  "goals": [
+    {
+      "key": "gmat", "name": "GMAT", "bucket": "main_quest",
+      "why": "Establish a study cadence. The exam date is chosen later, from this data.",
+      "targets": [
+        { "name": "Study minutes", "source": "manual", "unit": "min", "presets": [30, 60, 90],
+          "versions": [
+            { "effective_week": "2026-11-30", "day_threshold": 60, "days_minimum": 4, "weekly_volume": 420, "reason": "Bangalore weeks: 1 hour on study days" },
+            { "effective_week": "2026-12-21", "day_threshold": 30, "days_minimum": 4, "weekly_volume": 210, "reason": "Away weeks (Bahrain and home): halved" }
+          ] }
+      ]
+    },
+    {
+      "key": "body", "name": "Body", "bucket": "arc",
+      "why": "Body fat towards 16%.",
+      "targets": [
+        { "name": "Calorie days", "source": "food.calorie_day", "unit": "days",
+          "versions": [
+            { "effective_week": "2026-11-30", "day_threshold": 1, "days_minimum": 4, "weekly_volume": 5, "reason": "Within target on 5 days, minimum 4" },
+            { "effective_week": "2026-12-21", "source": "food.logged", "day_threshold": 1, "days_minimum": 3, "weekly_volume": 0, "reason": "Away weeks: just log food on 3 days" }
+          ] },
+        { "name": "Training sessions", "source": "training.sessions", "unit": "sessions",
+          "versions": [
+            { "effective_week": "2026-11-30", "day_threshold": 1, "days_minimum": 3, "weekly_volume": 3, "reason": "Race week: 2 gym sessions plus the 21K on Sat 5 Dec" },
+            { "effective_week": "2026-12-07", "day_threshold": 1, "days_minimum": 4, "weekly_volume": 5, "reason": "Normal plan: 3 gym, 1-2 runs, football optional" },
+            { "effective_week": "2026-12-21", "day_threshold": 1, "days_minimum": 2, "weekly_volume": 3, "reason": "Away weeks" }
+          ] }
+      ]
+    },
+    {
+      "key": "sleep", "name": "Sleep", "bucket": "routine",
+      "why": "Lights out by 23:00 (counted as asleep by the cut-off in Settings, 23:30).",
+      "targets": [
+        { "name": "Lights out by 23:00", "source": "sleep.asleep_by", "unit": "nights",
+          "versions": [
+            { "effective_week": "2026-11-30", "day_threshold": 1, "days_minimum": 4, "weekly_volume": 5, "reason": "5 nights, minimum 4" },
+            { "effective_week": "2026-12-21", "day_threshold": 1, "days_minimum": 3, "weekly_volume": 4, "reason": "Away weeks" }
+          ] }
+      ]
+    },
+    {
+      "key": "family", "name": "Family", "bucket": "routine",
+      "why": "Quality time while at home.",
+      "targets": [
+        { "name": "Quality time", "source": "manual", "unit": "min", "presets": [30, 60, 120],
+          "versions": [
+            { "effective_week": "2026-11-30", "off": true, "day_threshold": 60, "days_minimum": 5, "weekly_volume": 420, "reason": "Bangalore weeks: not tracked" },
+            { "effective_week": "2026-12-21", "off": false, "day_threshold": 60, "days_minimum": 5, "weekly_volume": 420, "reason": "Home weeks: 7 days of 60 min, minimum 5" }
+          ] }
+      ]
+    }
+  ],
+  "standards": [
+    { "tracker": "food", "day_threshold": 1, "days_minimum": 5, "weekly_volume": 0, "reason": "Within the calorie target on 5 days" },
+    { "tracker": "training", "day_threshold": 1, "days_minimum": 0, "weekly_volume": 4, "reason": "4 sessions a week" },
+    { "tracker": "sleep", "day_threshold": 1, "days_minimum": 5, "weekly_volume": 0, "reason": "Asleep by the cut-off on 5 nights" },
+    { "tracker": "body", "direction": "at_most", "target": 16, "zero_at": 22, "reason": "Body fat at or below 16% (last recorded 18.3% on 3 Oct)" },
+    { "tracker": "steps", "day_threshold": 8000, "days_minimum": 5, "weekly_volume": 0, "reason": "8,000 steps on 5 days (tracker off)" }
+  ],
+  "weights": {
+    "weights": { "goals": 40, "food": 20, "training": 20, "sleep": 15, "body": 5, "steps": 0, "tasks": 0 },
+    "floors": { "goals": 0, "food": 5, "training": 5, "sleep": 5, "body": 5, "steps": 5, "tasks": 0 },
+    "buckets": { "main_quest": 50, "arc": 35, "routine": 15 },
+    "reason": "December defaults. Tasks carry no weight."
+  },
+  "tasks": [
+    { "name": "Medicines", "schedule": { "type": "daily" }, "reminder_time": "22:30", "every_season": true },
+    { "name": "Foam rolling", "schedule": { "type": "daily" }, "reminder_time": "", "supports": "body" },
+    { "name": "Call extended family", "schedule": { "type": "weekly", "remind_day": 6 }, "reminder_time": "" }
+  ]
+}
