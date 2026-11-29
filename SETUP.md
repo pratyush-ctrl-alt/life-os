@@ -31,7 +31,7 @@ This repository's work is on the branch `claude/kind-knuth-2mqb7q` (the reposito
 1. <https://dash.cloudflare.com> → **Workers & Pages** → **Create** → **Import a repository**. Allow access to **pratyush-ctrl-alt/life-os**.
 2. Settings:
    - **Project name:** `life-os` (must match `"name"` in `wrangler.jsonc`)
-   - **Build command:** `mkdir -p dist && cp -r index.html manifest.json _headers sw.js css js icons seed dist/`
+   - **Build command:** leave empty (`wrangler.jsonc` copies the site into `dist/` itself before deploying)
    - **Deploy command:** `npx wrangler deploy`
    - **Production branch:** the branch from B1.
 3. **Deploy**. You get `https://life-os.<your-name>.workers.dev`. The reminder schedule (every 5 minutes) is in `wrangler.jsonc` and is set up by the deploy; you can see it under the Worker's **Settings → Trigger events**.

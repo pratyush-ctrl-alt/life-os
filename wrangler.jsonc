@@ -4,7 +4,12 @@
   "name": "life-os",
   "main": "worker.js",
   "compatibility_date": "2025-11-01",
-  // The website files. The dashboard's build command copies them into dist/.
+  // Copies the website files into dist/ before every deploy, so no build command is needed in the
+  // Cloudflare dashboard (one set there is harmless: it does the same copy).
+  "build": {
+    "command": "rm -rf dist && mkdir -p dist && cp -r index.html manifest.json _headers sw.js css js icons seed dist/"
+  },
+  // The website files.
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS"
