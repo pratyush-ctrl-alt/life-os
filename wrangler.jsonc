@@ -1,7 +1,7 @@
 // Cloudflare Worker settings. Read by `npx wrangler deploy`, which Cloudflare runs after the build.
 {
   // Must match the Worker's name in the Cloudflare dashboard.
-  "name": "calorie-tracker",
+  "name": "life-os",
   "main": "worker.js",
   "compatibility_date": "2025-11-01",
   // The website files. The dashboard's build command copies them into dist/.
@@ -9,9 +9,10 @@
     "directory": "./dist",
     "binding": "ASSETS"
   },
-  // Serve the app at https://calorie-tracker.<account>.workers.dev, and keep that address
-  // switched on after every deploy.
+  // Serve the app at https://life-os.<account>.workers.dev, and keep that address switched on after every deploy.
   "workers_dev": true,
-  // Keep variables typed into the dashboard (GEMINI_MODEL etc.) instead of wiping them on deploy.
-  "keep_vars": true
+  // Keep variables typed into the dashboard (GEMINI_MODEL, APP_TOKEN etc.) instead of wiping them on deploy.
+  "keep_vars": true,
+  // Reminders: check every 5 minutes what has come due (times are worked out in IST in the code).
+  "triggers": { "crons": ["*/5 * * * *"] }
 }
