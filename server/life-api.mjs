@@ -41,6 +41,18 @@ export async function rpc(env, fn, args, fetchImpl = fetch) {
   return body;
 }
 
+// ---- Public connection details ------------------------------------------------------------------------
+// The Supabase project URL and public (anon / publishable) key are not secret: every page load sends
+// them to Supabase anyway, and on their own they can read and write nothing (every function checks the
+// token). Handing them out means the phone only needs the token.
+export function handleConfig(env) {
+  const url = String(env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
+  const key = String(env.SUPABASE_ANON_KEY ?? '').trim();
+  if (!url || !key) return json(503, { ok: false, error: 'SUPABASE_URL or SUPABASE_ANON_KEY is not set in Cloudflare.' });
+  if (/service_role/.test(key) || key.startsWith('sb_secret_')) return json(500, { ok: false, error: 'SUPABASE_ANON_KEY holds a secret key. Replace it with the public (anon / publishable) key.' });
+  return json(200, { ok: true, url, key });
+}
+
 // ---- Apple Health ingest ---------------------------------------------------------------------------
 
 export async function handleHealthIngest(request, env, { fetchImpl = fetch, now = new Date() } = {}) {

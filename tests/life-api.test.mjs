@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { handleHealthIngest, runReminders, handlePush } from '../server/life-api.mjs';
+import { handleHealthIngest, runReminders, handlePush, handleConfig } from '../server/life-api.mjs';
 import { templateToRecords } from '../js/life/template.js';
 import { b64url } from '../server/webpush.mjs';
 
@@ -84,4 +84,13 @@ test('push test: tells you when this device is not subscribed', async () => {
   const db = fakeDb({ life_vapid: () => ({ public: 'P', private: '{}' }), life_cron: () => ({ subs: [], sent: [] }) });
   const res = await handlePush(new Request('https://app/api/push', { method: 'POST', body: JSON.stringify({ token: 't', action: 'test', endpoint: 'https://e' }) }), ENV, { fetchImpl: db.fetchImpl });
   assert.equal(res.status, 404);
+});
+
+test('config hands out only the public URL and key, never a secret key', async () => {
+  const ok = await handleConfig({ SUPABASE_URL: 'https://x.supabase.co/rest/v1/', SUPABASE_ANON_KEY: 'sb_publishable_abc', APP_TOKEN: 'secret-token' });
+  const body = await ok.json();
+  assert.deepEqual(body, { ok: true, url: 'https://x.supabase.co', key: 'sb_publishable_abc' });
+  assert.equal(JSON.stringify(body).includes('secret-token'), false);
+  assert.equal((await handleConfig({ SUPABASE_URL: 'https://x.supabase.co' })).status, 503);
+  assert.equal((await handleConfig({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'sb_secret_123' })).status, 500);
 });

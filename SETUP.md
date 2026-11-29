@@ -52,8 +52,8 @@ Save. Workers pick variables up straight away.
 ## Part C. Phone (5 minutes)
 
 1. Open the `…workers.dev` address in Safari.
-2. **Season** → gear (Settings) → **Database**: enter the same Project URL, public key and token as in the calorie tracker → **Test connection** → **Save connection**.
-3. Share → **Add to Home Screen**. Open it **from the icon** and check Settings once more (the home-screen app has its own storage).
+2. **Season** → gear (Settings) → **Database**: enter only your **token** (the same value as `APP_TOKEN` in Cloudflare) → **Save connection**. The project URL and public key are fetched from the Worker's `SUPABASE_URL` and `SUPABASE_ANON_KEY`; if that fails, fill them in under **Advanced**.
+3. Share → **Add to Home Screen**. Open it **from the icon** and enter the token once more if Settings is empty (the home-screen app has its own storage).
 4. **Home → Load December 2026.** This reads [`seed/2026-12-december.json`](seed/2026-12-december.json) into your database: the season (30 Nov 2026 to Sun 3 Jan 2027), goals, targets with the race-week and away-week versions, tracker standards, weights (tasks 0) and tasks (Medicines 22:30, Foam rolling daily, Call extended family weekly). Change anything in **Season** afterwards.
 5. **Settings → Notifications → Turn on for this device**, allow, then **Send test**. (iOS 16.4 or later; only works from the home-screen icon.)
 6. **Settings → Weekly check-in**: Sunday 10:00 is set; change it if you like.

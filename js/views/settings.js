@@ -28,7 +28,7 @@ export function createSettingsView() {
   // ---- database connection (collapsible) -------------------------------------------------------
   const url = h('input', { type: 'url', value: conn.url, placeholder: 'https://abcdefgh.supabase.co', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
   const key = h('input', { type: 'password', value: conn.key, placeholder: 'Public key (anon / publishable)', autocomplete: 'off' });
-  const token = h('input', { type: 'password', value: conn.token, placeholder: 'The token you put in schema.sql', autocomplete: 'off' });
+  const token = h('input', { type: 'password', value: conn.token, placeholder: 'Same as APP_TOKEN in Cloudflare', autocomplete: 'off' });
   const connStatus = h('p', { class: 'hint', role: 'status' });
   const syncBox = h('div', { class: 'sync-box' });
   const values = () => ({ url: url.value, key: key.value, token: token.value });
@@ -42,9 +42,30 @@ export function createSettingsView() {
   const showBox = h('input', { type: 'checkbox', class: 'switch', 'aria-label': 'Show key and token', onchange: (e) => { for (const i of [key, token]) i.type = e.target.checked ? 'text' : 'password'; } });
   const revealRow = h('div', { class: 'reveal' }, h('label', { class: 'switch-row' }, h('span', {}, 'Show key and token'), showBox), lenHint);
 
+  // The project URL and public key are not secret: the server (Cloudflare variables SUPABASE_URL and
+  // SUPABASE_ANON_KEY) hands them out, so only the token has to be typed. Returns false if it could not.
+  async function fillFromServer() {
+    if (url.value.trim() && key.value.trim()) return true;
+    try {
+      const r = await fetch('/api/config', { cache: 'no-store' });
+      const c = await r.json();
+      if (!r.ok || !c.url || !c.key) throw new Error(c.error || 'missing');
+      url.value = c.url;
+      key.value = c.key;
+      updLen();
+      return true;
+    } catch {
+      connStatus.className = 'warn-text';
+      connStatus.textContent = 'Could not get the database address from the server. Check SUPABASE_URL and SUPABASE_ANON_KEY in Cloudflare, or fill both in under Advanced.';
+      advanced.open = true;
+      return false;
+    }
+  }
+
   async function test() {
     connStatus.className = 'hint';
     connStatus.textContent = 'Testing…';
+    if (token.value.trim() && !(await fillFromServer())) return;
     try {
       const r = await store.testConnection(values());
       const saved = store.getConn();
@@ -57,21 +78,26 @@ export function createSettingsView() {
     }
   }
 
-  function saveConnection() {
+  async function saveConnection() {
+    if (token.value.trim() && !(await fillFromServer())) return;
+    if (!token.value.trim()) { url.value = ''; key.value = ''; }
     const v = values();
     const filled = [v.url, v.key, v.token].filter((x) => x.trim()).length;
     if (filled > 0 && filled < 3) {
       connStatus.className = 'warn-text';
-      connStatus.textContent = 'Fill in all three (URL, public key and token), or clear all three to use Demo mode.';
+      connStatus.textContent = 'Enter your token (and, under Advanced, the URL and public key if the server cannot supply them), or clear the token to use Demo mode.';
       return;
     }
     store.setConn(v);
     toast(v.url.trim() ? 'Connection saved' : 'Back in Demo mode');
   }
 
+  const advanced = h('details', { class: 'help' }, h('summary', {}, 'Advanced: project URL and public key'),
+    h('p', { class: 'hint' }, 'Filled in from the server when you save. Only needed if that fails. Never paste the "service_role" or "secret" key here.'),
+    field('Project URL', url), field('Public key (anon / publishable)', key));
   const connBody = h('div', { class: 'conn-body' },
-    h('p', { class: 'hint' }, 'Stored only on this phone. Leave all three empty to use Demo mode. Never paste the "service_role" or "secret" key here.'),
-    field('Project URL', url), field('Public key (anon / publishable)', key), field('Token', token), revealRow,
+    h('p', { class: 'hint' }, 'Your token: the same value as APP_TOKEN in Cloudflare. Stored only on this device. Leave it empty to use Demo mode.'),
+    field('Token', token), advanced, revealRow,
     h('div', { class: 'row-btns' },
       h('button', { class: 'btn', type: 'button', onclick: test }, 'Test connection'),
       h('button', { class: 'btn primary', type: 'button', onclick: saveConnection }, 'Save connection')),
