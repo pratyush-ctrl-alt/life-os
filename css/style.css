@@ -1,75 +1,98 @@
-/* Calorie Tracker. Dark-first graphite with a mint accent, soft rounded cards, translucent bars.
-   Each macro has its own colour (calories mint, protein violet, carbs blue, fat amber, fibre sand),
-   used the same way everywhere: the Diary ring and bars, the review, and the breakdown sheets.
-   Light and dark follow the phone. Numbers use tabular figures. No emoji icons. */
+/* Life OS. Built on the calorie tracker's v3 design: soft rounded cards, translucent bars, bars not
+   rings for progress, red only for going over a limit. Light theme borrows Rohan's warm paper palette
+   (off-white page, white cards, warm grey text, Hanken Grotesk and Space Grotesk); dark theme is the
+   calorie tracker's graphite with a mint accent. The theme follows the phone unless Settings picks one
+   (js/theme.js sets data-theme on <html>). Numbers use tabular figures. No emoji icons. */
 
 :root {
-  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-num: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'SF Pro Display', system-ui, sans-serif;
 
-  /* light */
-  --bg: #f3f4f1;
-  --card: #ffffff;
-  --elev: #f3f4f1;               /* sheets */
-  --text: #000000;
-  --text2: #6c6c70;
-  --text3: #8e8e93;
-  --sep: rgba(60, 60, 67, 0.18);
-  --fill: rgba(118, 118, 128, 0.12);
+  /* light: warm paper */
+  --bg: oklch(0.975 0.006 85);
+  --card: oklch(1 0 0);
+  --card2: oklch(0.965 0.006 85);
+  --elev: oklch(0.975 0.006 85);  /* sheets */
+  --text: oklch(0.24 0.012 70);
+  --text2: oklch(0.47 0.012 70);
+  --text3: oklch(0.62 0.012 70);
+  --sep: oklch(0.2 0.01 70 / 0.11);
+  --fill: oklch(0.2 0.01 70 / 0.07);
   --seg-on: #ffffff;
-  --blue: #0b8f63;               /* the accent (name kept so older rules follow it) */
-  --accent: #0b8f63;
-  --accent-ink: #ffffff;         /* text on the accent */
-  --accent-soft: rgba(11, 143, 99, 0.12);
-  --green: #34c759;
-  --red: #ff3b30;
-  --orange: #ff9500;
-  --yellow: #ffcc00;
-  --bar: rgba(247, 248, 245, 0.82);
-  --good: #248a3d;
-  --warnc: #a87a00;
-  --badc: #d70015;
+  --blue: oklch(0.55 0.13 165);   /* the accent (name kept so older rules follow it) */
+  --accent: oklch(0.55 0.13 165);
+  --accent-ink: #ffffff;
+  --accent-soft: oklch(0.55 0.13 165 / 0.12);
+  --accent-surface: oklch(0.94 0.025 165);
+  --green: oklch(0.6 0.15 150);
+  --red: oklch(0.58 0.22 25);
+  --orange: oklch(0.68 0.16 60);
+  --yellow: oklch(0.82 0.17 90);
+  --bar: oklch(0.975 0.006 85 / 0.82);
+  --good: oklch(0.52 0.14 150);
+  --warnc: oklch(0.58 0.13 75);
+  --badc: oklch(0.55 0.21 25);
   --sheet-field: #ffffff;
+  --shadow: 0 1px 2px rgba(60, 40, 20, 0.05), 0 1px 1px rgba(60, 40, 20, 0.03);
 
-  /* one colour per metric */
-  --m-kcal: #0b8f63;
-  --m-protein: #6c5ce7;
-  --m-carbs: #2b84d6;
-  --m-fat: #d9851c;
-  --m-fibre: #9a7f4f;
+  /* one colour per food metric */
+  --m-kcal: oklch(0.62 0.17 48);
+  --m-protein: oklch(0.53 0.16 300);
+  --m-carbs: oklch(0.55 0.15 258);
+  --m-fat: oklch(0.66 0.15 78);
+  --m-fibre: oklch(0.56 0.15 158);
 
-  --radius: 20px;
-  color-scheme: light dark;
+  /* one colour per Life Score component */
+  --c-goals: oklch(0.55 0.13 165);
+  --c-food: oklch(0.62 0.17 48);
+  --c-training: oklch(0.6 0.14 135);
+  --c-sleep: oklch(0.53 0.16 300);
+  --c-body: oklch(0.55 0.15 258);
+  --c-steps: oklch(0.66 0.15 78);
+  --c-tasks: oklch(0.58 0.14 212);
+
+  --radius: 18px;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0c0e0d;
-    --card: #17191a;
-    --elev: #1b1e1f;
-    --text: #ffffff;
-    --text2: #98989f;
-    --text3: #636366;
-    --sep: rgba(84, 84, 88, 0.65);
-    --fill: rgba(118, 118, 128, 0.24);
-    --seg-on: #636366;
-    --blue: #3fdc9f;
-    --accent: #3fdc9f;
-    --accent-ink: #04261a;
-    --accent-soft: rgba(63, 220, 159, 0.14);
-    --green: #30d158;
-    --red: #ff453a;
-    --orange: #ff9f0a;
-    --yellow: #ffd60a;
-    --bar: rgba(14, 16, 15, 0.82);
-    --good: #30d158;
-    --warnc: #ffd60a;
-    --badc: #ff453a;
-    --sheet-field: #262a2b;
-    --m-kcal: #3fdc9f;
-    --m-protein: #a596ff;
-    --m-carbs: #69b6ff;
-    --m-fat: #ffb85a;
-    --m-fibre: #d8c39a;
-  }
+:root[data-theme='dark'] {
+  --bg: #0c0e0d;
+  --card: #17191a;
+  --card2: #1f2223;
+  --elev: #1b1e1f;
+  --text: #ffffff;
+  --text2: #98989f;
+  --text3: #636366;
+  --sep: rgba(84, 84, 88, 0.65);
+  --fill: rgba(118, 118, 128, 0.24);
+  --seg-on: #636366;
+  --blue: #3fdc9f;
+  --accent: #3fdc9f;
+  --accent-ink: #04261a;
+  --accent-soft: rgba(63, 220, 159, 0.14);
+  --accent-surface: rgba(63, 220, 159, 0.10);
+  --green: #30d158;
+  --red: #ff453a;
+  --orange: #ff9f0a;
+  --yellow: #ffd60a;
+  --bar: rgba(14, 16, 15, 0.82);
+  --good: #30d158;
+  --warnc: #ffd60a;
+  --badc: #ff453a;
+  --sheet-field: #262a2b;
+  --shadow: none;
+  --m-kcal: #3fdc9f;
+  --m-protein: #a596ff;
+  --m-carbs: #69b6ff;
+  --m-fat: #ffb85a;
+  --m-fibre: #d8c39a;
+  --c-goals: #3fdc9f;
+  --c-food: #ffb35c;
+  --c-training: #9ad66a;
+  --c-sleep: #a596ff;
+  --c-body: #69b6ff;
+  --c-steps: #e8d27a;
+  --c-tasks: #6fd3e8;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -149,7 +172,7 @@ button { cursor: pointer; }
 .tab-icon { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- grouped lists and cards ---------- */
-.card, .group { background: var(--card); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.card, .group { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .group { padding: 0; gap: 0; overflow: hidden; }
 .card-title { font-size: 17px; font-weight: 600; }
 .section-title { font-size: 22px; font-weight: 700; letter-spacing: 0.35px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }

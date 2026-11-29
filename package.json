@@ -1,9 +1,9 @@
 {
-  "name": "calorie-tracker",
+  "name": "life-os",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Personal calorie and macro logger. Static site, no dependencies.",
+  "description": "Life OS: weekly Life Score, season goals, food, training and sleep. Static site, no dependencies.",
   "scripts": {
     "test": "node --test",
     "icons": "node tools/make-icons.mjs"

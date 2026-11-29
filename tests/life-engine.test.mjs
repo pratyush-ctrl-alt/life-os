@@ -207,3 +207,15 @@ test('settings default to Sunday 10:00 check-in, morning Shortcut, 23:30 sleep c
   assert.equal(syncState(ctx, Date.parse('2026-12-03T12:00:00Z')).stale, true);
   assert.equal(addDays('2026-11-30', 34), '2027-01-03');
 });
+
+test('check-in opens Sunday 10:00 for that week, stays open, and is late after Sunday', async () => {
+  const { checkinDue } = await import('../js/life/engine.js');
+  const r = base();
+  const ctx = ctxFor(r, { today: '2026-12-06' });
+  assert.equal(checkinDue(ctx, { date: '2026-12-06', minutes: 9 * 60 + 59 }), null);
+  assert.deepEqual(checkinDue(ctx, { date: '2026-12-06', minutes: 10 * 60 }), { ws: '2026-11-30', late: false, dueDate: '2026-12-06' });
+  assert.deepEqual(checkinDue(ctx, { date: '2026-12-08', minutes: 600 }), { ws: '2026-11-30', late: true, dueDate: '2026-12-06' });
+  const done = ctxFor([...r, { id: 'checkin:2026-11-30', kind: 'checkin', week_start: '2026-11-30', completed_at: '2026-12-06T05:00:00Z' }], { today: '2026-12-08' });
+  assert.equal(checkinDue(done, { date: '2026-12-08', minutes: 600 }), null);
+  assert.equal(checkinDue(ctx, { date: '2026-11-29', minutes: 700 }), null, 'no check-in before the season');
+});

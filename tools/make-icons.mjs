@@ -1,11 +1,11 @@
 // Generates the PNG icons with no dependencies:  node tools/make-icons.mjs
-// Three horizontal progress bars on black. Full-bleed, so it also works as a maskable icon.
+// Three horizontal progress bars on warm paper (Life OS). Full-bleed, so it also works as a maskable icon.
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
-const BG = [0, 0, 0];
-// the app's three headline colours: calories (amber), protein (violet), fibre (sand)
-const BARS = [[255, 176, 32], [157, 140, 255], [216, 195, 154]];
+const BG = [247, 244, 237];
+// Life Score, training and sleep colours
+const BARS = [[22, 150, 120], [214, 96, 80], [124, 98, 200]];
 const FILL = [0.8, 0.58, 0.38]; // how full each bar is
 
 function crc32(buf) {

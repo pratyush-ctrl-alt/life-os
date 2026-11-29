@@ -237,3 +237,27 @@ export function behindPace(week, today) {
 }
 
 export { BUCKETS };
+
+/**
+ * Which weekly check-in is open right now, if any.
+ *   now: istParts(...) -> { date, minutes }
+ * The check-in for a week opens on its day and time (default Sunday 10:00). It stays open until it is
+ * done; once the next week's opens, the older one is dropped from Home (it can still be filled in from
+ * the Season timeline). Done after its day has ended = late.
+ * Returns { ws, late, dueDate } or null.
+ */
+export function checkinDue(ctx, now) {
+  const day = Number(ctx.settings.checkin.day ?? 6);
+  const [hh, mm] = String(ctx.settings.checkin.time ?? '10:00').split(':').map(Number);
+  const opensAt = (ws) => ({ date: addDays(ws, day), min: (hh || 0) * 60 + (mm || 0) });
+  const isOpen = (ws) => { const o = opensAt(ws); return now.date > o.date || (now.date === o.date && now.minutes >= o.min); };
+  const ws = weekStart(now.date);
+  for (const w of [ws, addDays(ws, -7)]) {
+    if (!isOpen(w)) continue;
+    if (!seasonForWeek(ctx.seasons, w)) return null;
+    if (ctx.checkins.get(w)?.completed_at) return null;
+    const dueDate = opensAt(w).date;
+    return { ws: w, late: now.date > dueDate, dueDate };
+  }
+  return null;
+}

@@ -80,3 +80,4 @@ export const upsert = (conn, entries) => rpc(conn, 'plate_upsert', { p_entries: 
 export const saveItem = (conn, item) => rpc(conn, 'plate_save_item', { p_item: item });
 export const deleteItem = (conn, name) => rpc(conn, 'plate_delete_item', { p_name: name });
 export const saveSettings = (conn, settings) => rpc(conn, 'plate_save_settings', { p_settings: settings });
+export const rpcCall = rpc;
