@@ -6,9 +6,7 @@
 --
 -- Protection is the same as the calorie tracker's: the tables are locked (row level security on,
 -- no policies, no table rights for the public key). The only way in is through the life_*
--- functions, and each one checks your app token first (plate_auth, from schema.sql). The one
--- exception is life_health_ingest, which checks the separate write-only ingest key that the
--- Apple Health Shortcut carries, and can only add health samples.
+-- functions, and each one checks your app token first (plate_auth, from schema.sql).
 -- =====================================================================================
 
 -- ---------- Everything you set up and log in the app: seasons, goals, targets, versions, standards,
@@ -26,33 +24,7 @@ create table if not exists life_records (
 );
 create index if not exists life_records_kind_idx on life_records (kind);
 
--- ---------- Raw Apple Health samples, as the Shortcut sent them. One row per sample; the same
--- sample sent again (the Shortcut always sends the last few days) updates the row, never adds one.
-create table if not exists life_health_samples (
-  type       text not null check (type in ('workout','sleep','body_fat','weight','lean_mass','steps')),
-  start_at   timestamptz not null,
-  end_at     timestamptz not null,
-  source     text not null default '',
-  value      numeric,
-  unit       text not null default '',
-  meta       jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  primary key (type, start_at, end_at, source)
-);
-create index if not exists life_health_samples_start_idx on life_health_samples (start_at);
-
--- ---------- One row per Shortcut run: when, and which days it covered (used to tell "no data" from zero).
-create table if not exists life_health_runs (
-  id        bigserial primary key,
-  at        timestamptz not null default now(),
-  from_date date not null,
-  to_date   date not null,
-  received  int not null default 0,
-  bad       int not null default 0
-);
-
--- ---------- Secrets the server side needs: the Shortcut's ingest key and the web-push (VAPID) keys.
+-- ---------- Secrets the server side needs: the web-push (VAPID) keys.
 create table if not exists life_secret (
   name  text primary key,
   value text not null
@@ -78,18 +50,16 @@ create table if not exists life_push_log (
 
 -- ---------- lock the tables
 alter table life_records        enable row level security;
-alter table life_health_samples enable row level security;
-alter table life_health_runs    enable row level security;
 alter table life_secret         enable row level security;
 alter table life_push_subs      enable row level security;
 alter table life_push_log       enable row level security;
-revoke all on life_records, life_health_samples, life_health_runs, life_secret, life_push_subs, life_push_log from public;
+revoke all on life_records, life_secret, life_push_subs, life_push_log from public;
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
-    revoke all on life_records, life_health_samples, life_health_runs, life_secret, life_push_subs, life_push_log from anon;
+    revoke all on life_records, life_secret, life_push_subs, life_push_log from anon;
   end if;
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
-    revoke all on life_records, life_health_samples, life_health_runs, life_secret, life_push_subs, life_push_log from authenticated;
+    revoke all on life_records, life_secret, life_push_subs, life_push_log from authenticated;
   end if;
 end $$;
 
@@ -148,61 +118,14 @@ begin
     from life_records r), '[]'::jsonb));
 end $$;
 
-create or replace function life_health_list(p_token text, p_from date) returns jsonb
-language plpgsql security definer set search_path = public as $$
-begin
-  perform plate_auth(p_token);
-  if p_from is null then raise exception '"from" must be a date like 2026-11-02.'; end if;
-  return jsonb_build_object('ok', true,
-    'samples', coalesce((select jsonb_agg(jsonb_build_object('type', s.type, 'start_at', s.start_at, 'end_at', s.end_at,
-                 'source', s.source, 'value', s.value, 'unit', s.unit, 'meta', s.meta) order by s.start_at)
-               from life_health_samples s where s.start_at >= (p_from::timestamp - interval '1 day')), '[]'::jsonb),
-    'runs', coalesce((select jsonb_agg(jsonb_build_object('at', x.at, 'from', to_char(x.from_date, 'YYYY-MM-DD'),
-                 'to', to_char(x.to_date, 'YYYY-MM-DD'), 'received', x.received, 'bad', x.bad) order by x.at)
-               from (select * from life_health_runs where to_date >= p_from order by at desc limit 400) x), '[]'::jsonb));
-end $$;
-
--- The Shortcut's key: created on first use, shown in the app's Settings to copy into the Shortcut.
--- p_rotate = true makes a new one (the old one stops working).
-create or replace function life_ingest_key(p_token text, p_rotate boolean default false) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare k text;
-begin
-  perform plate_auth(p_token);
-  if p_rotate then delete from life_secret where name = 'ingest_key'; end if;
-  insert into life_secret (name, value)
-  values ('ingest_key', replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))
-  on conflict (name) do nothing;
-  select value into k from life_secret where name = 'ingest_key';
-  return jsonb_build_object('ok', true, 'key', k);
-end $$;
-
--- Called by the Cloudflare Worker for POST /api/health-ingest, with the key the Shortcut sent.
--- It can only add or refresh health samples and record the run.
-create or replace function life_health_ingest(p_key text, p_samples jsonb, p_from date, p_to date, p_bad int default 0) returns jsonb
-language plpgsql security definer set search_path = public as $$
-declare expected text; n int;
-begin
-  select value into expected from life_secret where name = 'ingest_key';
-  if expected is null or p_key is null or length(p_key) < 20 or p_key <> expected then
-    raise exception 'Wrong or missing ingest key.' using errcode = 'PT401';
-  end if;
-  if p_samples is null or jsonb_typeof(p_samples) <> 'array' then raise exception 'Samples must be a list.'; end if;
-  if jsonb_array_length(p_samples) > 5000 then raise exception 'Too many samples in one request (max 5000).'; end if;
-  if p_from is null or p_to is null or p_from > p_to or p_to - p_from > 120 then raise exception 'Bad date range.'; end if;
-
-  insert into life_health_samples as h (type, start_at, end_at, source, value, unit, meta)
-  select distinct on (t.v->>'type', (t.v->>'start_at')::timestamptz, (t.v->>'end_at')::timestamptz, coalesce(t.v->>'source', ''))
-         t.v->>'type', (t.v->>'start_at')::timestamptz, (t.v->>'end_at')::timestamptz, coalesce(t.v->>'source', ''),
-         (t.v->>'value')::numeric, coalesce(t.v->>'unit', ''), coalesce(t.v->'meta', '{}'::jsonb)
-  from jsonb_array_elements(p_samples) as t(v)
-  where t.v->>'type' in ('workout','sleep','body_fat','weight','lean_mass','steps')
-  on conflict (type, start_at, end_at, source) do update set
-    value = excluded.value, unit = excluded.unit, meta = excluded.meta, updated_at = now();
-  n := jsonb_array_length(p_samples);
-  insert into life_health_runs (from_date, to_date, received, bad) values (p_from, p_to, n, coalesce(p_bad, 0));
-  return jsonb_build_object('ok', true, 'received', n);
-end $$;
+-- The app no longer reads Apple Health. Close the door the old Shortcut used and forget its key.
+drop function if exists life_health_ingest(text, jsonb, date, date, int);
+drop function if exists life_ingest_key(text, boolean);
+drop function if exists life_health_list(text, date);
+delete from life_secret where name = 'ingest_key';
+-- The samples it collected are left alone. To delete them for good, run these two lines by hand:
+--   drop table if exists life_health_samples;
+--   drop table if exists life_health_runs;
 
 create or replace function life_push_subscribe(p_token text, p_sub jsonb, p_device text default '') returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -281,14 +204,14 @@ end $$;
 -- ---------- who may call what
 do $$ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
-    grant execute on function life_ping(text), life_upsert(text, jsonb), life_list(text), life_health_list(text, date),
-      life_ingest_key(text, boolean), life_health_ingest(text, jsonb, date, date, int), life_push_subscribe(text, jsonb, text),
+    grant execute on function life_ping(text), life_upsert(text, jsonb), life_list(text),
+      life_push_subscribe(text, jsonb, text),
       life_push_unsubscribe(text, text), life_push_state(text), life_vapid(text, text, text), life_cron(text, timestamptz),
       life_push_record(text, jsonb, jsonb, jsonb, jsonb) to anon;
   end if;
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
-    grant execute on function life_ping(text), life_upsert(text, jsonb), life_list(text), life_health_list(text, date),
-      life_ingest_key(text, boolean), life_health_ingest(text, jsonb, date, date, int), life_push_subscribe(text, jsonb, text),
+    grant execute on function life_ping(text), life_upsert(text, jsonb), life_list(text),
+      life_push_subscribe(text, jsonb, text),
       life_push_unsubscribe(text, text), life_push_state(text), life_vapid(text, text, text), life_cron(text, timestamptz),
       life_push_record(text, jsonb, jsonb, jsonb, jsonb) to authenticated;
   end if;

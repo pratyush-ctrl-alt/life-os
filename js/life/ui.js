@@ -12,7 +12,8 @@ export const COMPONENT_COLOR = {
 const GOAL_COLORS = ['var(--c-goals)', 'var(--c-training)', 'var(--c-sleep)', 'var(--c-food)', 'var(--c-body)', 'var(--c-tasks)', 'var(--c-steps)'];
 export const goalColor = (i) => GOAL_COLORS[i % GOAL_COLORS.length];
 
-const fmtN = (x) => (x === null || x === undefined ? '–' : Math.round(x).toLocaleString('en-IN'));
+// Whole numbers, except small ones (7.5 h, 2.3 sessions), which keep one decimal.
+const fmtN = (x) => (x === null || x === undefined ? '–' : (Math.abs(x) < 100 ? Math.round(x * 10) / 10 : Math.round(x)).toLocaleString('en-IN'));
 export { fmtN, pct };
 
 /** A plain-English summary of a target version or tracker standard. */
@@ -37,7 +38,7 @@ export function describeVersion(v, { unit = '', metric = 'manual' } = {}) {
     return `${days} days with a session`;
   }
   const parts = [];
-  if (days) parts.push(`${days} days of ${dir}${fmtN(thr)} ${u}`);
+  if (days) parts.push(`${days} ${/^sleep/.test(v.source || metric) ? 'nights' : 'days'} of ${dir}${fmtN(thr)} ${u}`);
   if (vol) parts.push(`${fmtN(vol)} ${u} a week`);
   return parts.join(' · ');
 }

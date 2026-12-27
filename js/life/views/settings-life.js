@@ -1,12 +1,12 @@
-// The Life OS cards in Settings: look, weekly check-in, notifications, Apple Health, data export.
+// The Life OS cards in Settings: look, weekly check-in, notifications, data export, start fresh.
 // Everything here is editable; nothing is fixed in code.
 
 import { h } from '../../util.js';
-import { field, segmented, switchRow, toast, copyText, numInput } from '../../components.js';
+import { nav, field, segmented, switchRow, toast } from '../../components.js';
 import * as life from '../store.js';
 import { getTheme, setTheme } from '../../theme.js';
 import { WEEKDAYS_LONG, fmtDay } from '../dates.js';
-import { syncState } from '../engine.js';
+import { confirmBox } from '../ui.js';
 
 function saveSettings(patch) {
   const cur = life.get('settings') ?? { id: 'settings', kind: 'settings' };
@@ -24,11 +24,9 @@ const daySelect = (value) => {
 export function createLifeSettings() {
   const el = h('div', { class: 'settings-stack life' });
   const pushMsg = h('div', { class: 'sync-box', role: 'status' });
-  const healthMsg = h('div', { class: 'sync-box', role: 'status' });
 
   function render() {
     const s = life.settings();
-    const ctx = life.context();
 
     // Appearance
     const theme = segmented([{ value: 'system', label: 'Phone' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }], getTheme(), (v) => setTheme(v), 'Theme');
@@ -60,27 +58,6 @@ export function createLifeSettings() {
       h('button', { class: 'btn', type: 'button', onclick: () => { saveSettings({ push: { pace_day: Number(paceDay.value), pace_time: paceTime.value || '19:00' } }); toast('Saved'); } }, 'Save nudge time'),
       h('p', { class: 'hint' }, 'Web push on iPhone can stop silently. The list below shows what was last delivered; keep a calendar alarm as a backup for the Sunday check-in.'));
 
-    // Apple Health
-    const sync = syncState(ctx);
-    const cutoff = h('input', { type: 'time', value: s.health.sleep_cutoff });
-    const scTime = h('input', { type: 'time', value: s.health.shortcut_time });
-    const stale = numInput(s.health.stale_hours);
-    const minW = numInput(s.health.min_workout_min);
-    const healthCard = h('div', { class: 'card' }, h('h2', { class: 'card-title' }, 'Apple Health'),
-      h('p', { class: 'small' }, h('strong', {}, sync.last ? `Last sync ${new Date(sync.last).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Never synced'),
-        sync.last && sync.stale ? h('span', { class: 'warn-text' }, ` · older than ${s.health.stale_hours} h`) : null),
-      h('p', { class: 'hint' }, 'A Shortcut on the iPhone reads Health every morning and sends the last 3 days here (Health has no cloud access). Steps to build it: HEALTH_SHORTCUT.md in the repository.'),
-      h('div', { class: 'row-btns' },
-        h('button', { class: 'btn', type: 'button', onclick: () => showKey(false) }, 'Show Shortcut key'),
-        h('button', { class: 'btn', type: 'button', onclick: () => copyText(`${location.origin}/api/health-ingest`).then(() => toast('Address copied')) }, 'Copy address')),
-      healthMsg,
-      h('div', { class: 'grid2' }, field('Shortcut runs at', scTime, 'Set the same time in the Shortcuts automation.'), field('Warn when older than (hours)', stale)),
-      h('div', { class: 'grid2' }, field('Night counts if asleep by', cutoff, 'Stand-in for lights out (Watch sees sleep, not lights).'), field('Shortest workout that counts (min)', minW)),
-      h('button', { class: 'btn primary', type: 'button', onclick: () => {
-        saveSettings({ health: { sleep_cutoff: cutoff.value || '23:30', shortcut_time: scTime.value || '08:00', stale_hours: Math.max(1, Number(stale.value) || 36), min_workout_min: Math.max(0, Number(minW.value) || 0) } });
-        toast('Saved');
-      } }, 'Save'));
-
     // Data
     const data = h('div', { class: 'card' }, h('h2', { class: 'card-title' }, 'Life OS data'),
       life.schemaMissing() ? h('p', { class: 'warn-text' }, 'The database needs the Life OS tables: run supabase/life-schema.sql in the Supabase SQL Editor (SETUP.md, Part A).') : null,
@@ -89,20 +66,22 @@ export function createLifeSettings() {
         h('button', { class: 'btn', type: 'button', onclick: exportJson }, 'Download JSON'),
         life.isDemo() ? h('button', { class: 'btn', type: 'button', onclick: () => life.resetDemo().then(() => toast('Demo data reset')) }, 'Reset demo') : null));
 
-    el.replaceChildren(h('h2', { class: 'section-title' }, 'Life OS'), look, checkin, notif, healthCard, data, h('h2', { class: 'section-title' }, 'Food'));
-    loadPushState();
-  }
+    // Start fresh
+    const freshMsg = h('div', { role: 'status' });
+    const fresh = h('div', { class: 'card' }, h('h2', { class: 'card-title' }, 'Start fresh'),
+      h('p', { class: 'hint' }, 'Clears every season, goal, task, log, check-in and note, so you can set up from an empty app. These settings and everything in Food stay. Your phone may ask you to save a backup file first.'),
+      h('button', { class: 'btn danger-outline', type: 'button', onclick: () => freshMsg.replaceChildren(confirmBox(`Clear all ${life.all().filter((r) => r.kind !== 'settings').length} Life OS records${life.isDemo() ? ' in Demo mode' : ''}?`, 'Clear everything', async () => {
+        freshMsg.replaceChildren(h('p', { class: 'hint' }, 'Clearing…'));
+        try {
+          if (!life.isDemo()) { await life.sync(); exportJson(); }
+          await life.startFresh();
+          toast('Cleared. Add your new season.');
+          nav.go('season');
+        } catch (e) { freshMsg.replaceChildren(h('p', { class: 'warn-text' }, `Nothing was cleared. ${e.message}`)); }
+      }, () => freshMsg.replaceChildren())) }, 'Start fresh'), freshMsg);
 
-  async function showKey(rotate) {
-    if (life.isDemo()) { healthMsg.replaceChildren(h('p', { class: 'warn-text' }, 'Connect your database first (below).')); return; }
-    try {
-      const key = await life.ingestKey(rotate);
-      healthMsg.replaceChildren(
-        h('p', { class: 'hint' }, 'Paste this into the Shortcut’s X-Ingest-Key header. It can only add Health data; it cannot read anything.'),
-        h('code', { class: 'keybox' }, key),
-        h('div', { class: 'row-btns' }, h('button', { class: 'btn small', type: 'button', onclick: () => copyText(key).then(() => toast('Key copied')) }, 'Copy key'),
-          h('button', { class: 'btn small danger-outline', type: 'button', onclick: () => showKey(true) }, 'Make a new key')));
-    } catch (e) { healthMsg.replaceChildren(h('p', { class: 'warn-text' }, e.message)); }
+    el.replaceChildren(h('h2', { class: 'section-title' }, 'Life OS'), look, checkin, notif, data, fresh, h('h2', { class: 'section-title' }, 'Food'));
+    loadPushState();
   }
 
   async function loadPushState() {

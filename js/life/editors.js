@@ -10,10 +10,9 @@ import { openSheet, toast, field, numInput, segmented, switchRow } from '../comp
 import * as life from './store.js';
 import {
   versionAt, METRICS, TRACKERS, TRACKER_LABEL, TRACKER_METRIC, COMPONENTS, COMPONENT_LABEL, checkWeights, checkBuckets, checkVersion,
-  checkSeason, checkTask, earliestEffectiveWeek, seasonWeeks, copySeason, DEFAULT_WEIGHTS, DEFAULT_FLOORS, DEFAULT_BUCKETS,
+  checkSeason, checkTask, earliestEffectiveWeek, seasonWeeks, copySeason, suggestSeasonDates, seasonRecords, DEFAULT_WEIGHTS, DEFAULT_FLOORS, DEFAULT_BUCKETS,
 } from './model.js';
 import { weightsAt } from './engine.js';
-import { templateToRecords } from './template.js';
 import { BUCKETS, BUCKET_LABEL } from './score.js';
 import { istParts, weekStart, fmtWeek, addDays, WEEKDAYS, fmtDMY } from './dates.js';
 import { describeVersion, confirmBox } from './ui.js';
@@ -22,11 +21,11 @@ const today = () => istParts().date;
 const problemsBox = () => h('div', { class: 'form-error', role: 'alert' });
 const showProblems = (box, list) => { box.replaceChildren(...list.map((p) => h('p', {}, p))); return list.length === 0; };
 const seasonOf = (goalId) => { const g = life.get(goalId); return g ? life.get(g.season_id) : null; };
-const isSetup = (season, eff) => today() < season.start && eff === weekStart(season.start);
+const isSetup = (season, eff) => (season.status === 'draft' || today() < season.start) && eff === weekStart(season.start);
 
 /** A select of Mondays a new version may start on. */
-function weekSelect(season, preferred) {
-  const earliest = earliestEffectiveWeek(season, today());
+function weekSelect(season, preferred, opts) {
+  const earliest = earliestEffectiveWeek(season, today(), opts);
   const weeks = seasonWeeks(season).filter((w) => w >= earliest);
   const sel = h('select', {}, weeks.map((w) => h('option', { value: w }, `From ${fmtWeek(w)}`)));
   if (!weeks.length) sel.append(h('option', { value: '' }, 'The season has no weeks left'));
@@ -62,10 +61,13 @@ function versionFields(v = {}, { unit = '', metric = 'manual' } = {}) {
 // ---- seasons ------------------------------------------------------------------------------------------
 export function openSeasonEditor(season = null) {
   const all = life.list('season');
+  const busyUntil = all.map((s) => s.end).sort().pop() ?? '';
+  const hint = { ...(season ?? suggestSeasonDates(today() > busyUntil ? today() : busyUntil)) };
+  if (!season && hint.start <= busyUntil) hint.start = addDays(busyUntil, 1);
   openSheet(season ? 'Edit season' : 'New season', (close) => {
-    const name = h('input', { type: 'text', value: season?.name ?? '', placeholder: 'January 2027', maxlength: 60 });
-    const start = h('input', { type: 'date', value: season?.start ?? '' });
-    const end = h('input', { type: 'date', value: season?.end ?? '' });
+    const name = h('input', { type: 'text', value: hint.name, placeholder: 'January 2027', maxlength: 60 });
+    const start = h('input', { type: 'date', value: hint.start });
+    const end = h('input', { type: 'date', value: hint.end });
     const thr = numInput(season?.counts_threshold ?? 80);
     const tr = {};
     const box = problemsBox();
@@ -86,7 +88,17 @@ export function openSeasonEditor(season = null) {
         if (!season) ensureDefaults(next);
         toast(season ? 'Season saved' : 'Draft season created');
         close();
-      } }, season ? 'Save' : 'Create draft'));
+      } }, season ? 'Save' : 'Create draft'),
+      !season ? h('p', { class: 'hint' }, 'Next: add your goals, check the standards and weights (they start with editable defaults), then tap Switch on.') : null,
+      season ? h('button', { class: 'btn danger-outline block', type: 'button', onclick: (e) => {
+        const btn = e.currentTarget;
+        btn.hidden = true;
+        const ask = confirmBox(`Delete "${season.name}" with its goals, targets, season tasks, goal logs and check-ins? Sleep, workouts, body, steps, food and notes stay.`, 'Delete', () => {
+          life.removeMany(seasonRecords(season, life.all()));
+          toast('Season deleted'); close();
+        }, () => { ask.remove(); btn.hidden = false; });
+        btn.after(ask);
+      } }, 'Delete season') : null);
   });
 }
 
@@ -97,7 +109,7 @@ function ensureDefaults(season) {
   for (const t of TRACKERS) {
     recs.push(t === 'body'
       ? { id: life.newId(), kind: 'standard', season_id: season.id, tracker: t, effective_week: ws, direction: 'at_most', target: 16, zero_at: 22, reason: 'Defaults', initial: true }
-      : { id: life.newId(), kind: 'standard', season_id: season.id, tracker: t, effective_week: ws, day_threshold: t === 'steps' ? 8000 : 1, days_minimum: t === 'training' ? 0 : 5, weekly_volume: t === 'training' ? 4 : 0, reason: 'Defaults', initial: true });
+      : { id: life.newId(), kind: 'standard', season_id: season.id, tracker: t, effective_week: ws, day_threshold: { steps: 8000, sleep: 7 }[t] ?? 1, days_minimum: t === 'training' ? 0 : 5, weekly_volume: t === 'training' ? 4 : 0, reason: 'Defaults', initial: true });
   }
   life.saveMany(recs);
 }
@@ -110,36 +122,17 @@ export function switchOnSeason(season) {
   return true;
 }
 
-export async function loadSeasonFromFile(url, { file = null } = {}) {
-  try {
-    const tpl = file ? JSON.parse(await file.text()) : await (await fetch(url, { cache: 'no-store' })).json();
-    if (!tpl?.season?.start || !Array.isArray(tpl.goals)) throw new Error('That file is not a season file.');
-    const recs = templateToRecords(tpl, life.newId, { status: 'draft' });
-    const season = recs[0];
-    const existing = life.list('season').find((s) => s.name === season.name && s.start === season.start);
-    if (existing) { toast(`"${season.name}" is already loaded.`, 'bad'); return null; }
-    life.saveMany(recs);
-    const on = checkSeason({ ...season, status: 'live' }, life.list('season')).length === 0;
-    if (on) life.save({ ...season, status: 'live' });
-    toast(on ? `${season.name} loaded and switched on` : `${season.name} loaded as a draft (its dates overlap another season)`);
-    return season;
-  } catch (e) {
-    toast(e.message || 'Could not read that file', 'bad');
-    return null;
-  }
-}
-
 export function openNewSeason() {
   const seasons = life.list('season').sort((a, b) => b.start.localeCompare(a.start));
   const last = seasons[0];
+  if (!last) { openSeasonEditor(null); return; }
   openSheet('New season', (close) => {
-    const fileIn = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async () => { if (fileIn.files[0]) { await loadSeasonFromFile(null, { file: fileIn.files[0] }); close(); } } });
     const name = h('input', { type: 'text', placeholder: 'January 2027', maxlength: 60 });
-    const start = h('input', { type: 'date', value: last ? addDays(last.end, 1) : '' });
-    const end = h('input', { type: 'date', value: last ? addDays(last.end, 28) : '' });
+    const start = h('input', { type: 'date', value: addDays(last.end, 1) });
+    const end = h('input', { type: 'date', value: addDays(last.end, 28) });
     const box = problemsBox();
     return h('div', { class: 'form' },
-      last ? h('div', { class: 'card inset' },
+      h('div', { class: 'card inset' },
         h('p', { class: 'card-title' }, `Copy ${last.name}`),
         h('p', { class: 'hint' }, 'Goals, targets (at their latest values), tracker standards, weights and season tasks are copied into a draft. Change anything before switching it on.'),
         field('Name', name), h('div', { class: 'grid2' }, field('Starts', start), field('Ends', end)), box,
@@ -148,10 +141,8 @@ export function openNewSeason() {
           if (!showProblems(box, checkSeason(draft, []))) return;
           life.saveMany(copySeason(last, life.all(), { name: draft.name, start: draft.start, end: draft.end, newId: life.newId }));
           toast('Draft season created'); close();
-        } }, 'Create draft from copy')) : null,
-      h('button', { class: 'btn block', type: 'button', onclick: () => { close(); openSeasonEditor(null); } }, 'Start from scratch'),
-      h('button', { class: 'btn block', type: 'button', onclick: async () => { await loadSeasonFromFile('seed/2026-12-december.json'); close(); } }, 'Load December 2026 (file)'),
-      h('button', { class: 'btn block', type: 'button', onclick: () => fileIn.click() }, 'Load a season file from this phone'), fileIn);
+        } }, 'Create draft from copy')),
+      h('button', { class: 'btn block', type: 'button', onclick: () => { close(); openSeasonEditor(null); } }, 'Start from scratch'));
   });
 }
 
@@ -195,14 +186,14 @@ export function openTargetEditor(goal, target = null) {
   const season = life.get(goal.season_id);
   openSheet(target ? 'Edit target' : 'New target', (close) => {
     const name = h('input', { type: 'text', value: target?.name ?? '', placeholder: 'Study minutes', maxlength: 60 });
-    const source = h('select', { disabled: !!target }, h('option', { value: 'manual' }, 'Logged by hand'), Object.entries(METRICS).map(([k, m]) => h('option', { value: k }, m.label)));
+    const source = h('select', { disabled: !!target }, h('option', { value: 'manual' }, 'Its own log (minutes, pages, anything)'), Object.entries(METRICS).map(([k, m]) => h('option', { value: k }, m.label)));
     source.value = target?.source ?? 'manual';
     const unit = h('input', { type: 'text', value: target?.unit ?? 'min', maxlength: 20 });
     const presets = h('input', { type: 'text', value: (target?.presets ?? [30, 60]).join(', '), placeholder: '30, 60, 90' });
     const box = problemsBox();
     let vf = versionFields({}, { unit: unit.value, metric: source.value });
     const vfHolder = h('div', {}, vf.el);
-    const eff = weekSelect(season);
+    const eff = weekSelect(season, null, { isNew: true });
     const syncUnit = () => {
       const m = METRICS[source.value];
       if (m) unit.value = m.unit;
@@ -210,8 +201,8 @@ export function openTargetEditor(goal, target = null) {
       vfHolder.replaceChildren(vf.el);
     };
     source.addEventListener('change', syncUnit);
-    const els = [field('Name', name), field('Measured by', source, target ? 'The source cannot change. Make a new target instead.' : 'A tracker metric fills in by itself; "by hand" appears on the Log screen.'),
-      h('div', { class: 'grid2' }, field('Unit', unit), field('Quick buttons on Log', presets, 'By-hand targets only'))];
+    const els = [field('Name', name), field('Measured by', source, target ? 'The source cannot change. Make a new target instead.' : 'Its own log gets a tile on the Log screen. The others fill in from what you log for food, workouts, sleep or steps.'),
+      h('div', { class: 'grid2' }, field('Unit', unit), field('Quick buttons on Log', presets, 'Own-log targets only'))];
     if (!target) els.push(h('div', { class: 'card inset' }, h('p', { class: 'eyebrow' }, 'Target values'), field('Starts', eff), vfHolder));
     els.push(box, h('button', { class: 'btn primary block', type: 'button', onclick: () => {
       const problems = [];
@@ -292,10 +283,10 @@ export function openStandardEditor(season, tracker, { effective = null } = {}) {
         const target = numInput(c.target ?? 16);
         const zero = numInput(c.zero_at ?? 22);
         holder.replaceChildren(h('div', { class: 'grid2' }, field('Full marks at or below (% body fat)', target), field('Zero at (% body fat)', zero)),
-          h('p', { class: 'hint' }, 'Scored from the latest InBody scan in the season, straight line between the two.'));
+          h('p', { class: 'hint' }, 'Scored from the latest body fat you logged in the season, straight line between the two.'));
         read = () => ({ direction: 'at_most', target: Number(target.value), zero_at: Number(zero.value) });
       } else {
-        const unit = { food: 'days', training: 'sessions', sleep: 'nights', steps: 'steps' }[tracker];
+        const unit = { food: 'days', training: 'sessions', sleep: 'h', steps: 'steps' }[tracker];
         const vf = versionFields(c, { unit, metric: TRACKER_METRIC[tracker] });
         holder.replaceChildren(vf.el);
         read = vf.read;
@@ -303,7 +294,7 @@ export function openStandardEditor(season, tracker, { effective = null } = {}) {
     };
     eff.addEventListener('change', build);
     build();
-    const what = { food: 'A day counts when food is logged and calories are within the target ± band (Food targets in Settings).', training: 'Sessions from Apple Health, Apple Workout and Heavy merged.', sleep: 'A night counts when sleep starts by the cut-off in Settings.', steps: 'Daily steps from Apple Health.', body: '' }[tracker];
+    const what = { food: 'A day counts when food is logged and calories are within the target ± band (Food targets in Settings).', training: 'Every workout you log is one session.', sleep: 'A night counts when you slept at least this many hours.', steps: 'The steps you log each day.', body: '' }[tracker];
     return h('div', { class: 'form' }, h('p', { class: 'hint' }, `What a good week looks like. ${what}`), field('Starts', eff), holder, field('Reason', reason), box,
       h('button', { class: 'btn primary block', type: 'button', onclick: () => {
         const vals = read();

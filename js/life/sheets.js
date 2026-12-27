@@ -1,4 +1,4 @@
-// Bottom sheets used from several Life OS screens: logging, details, the weekly check-in, notes, fixes.
+// Bottom sheets used from several Life OS screens: logging, details, the weekly check-in, notes.
 
 import { h } from '../util.js';
 import { openSheet, toast, field, numInput, nav } from '../components.js';
@@ -9,6 +9,7 @@ import { addDays, fmtDay, fmtWeek, weekStart, istParts, nextWeekStart, fmtDM } f
 import { BUCKET_LABEL, BUCKETS } from './score.js';
 import { describeVersion, resultLine, statusText, scoreText, componentLabel, bar, COMPONENT_COLOR, fmtN, chip } from './ui.js';
 import { openVersionEditor, openStandardEditor, openWeightsEditor } from './editors.js';
+import { TRACK } from './track-sheets.js';
 
 const today = () => istParts().date;
 
@@ -58,47 +59,26 @@ export function openTargetDetail(t, week) {
     const r = t.result;
     const m = METRICS[metric];
     const versions = (life.list('target_version', (v) => v.target_id === t.target.id)).sort((a, b) => a.effective_week.localeCompare(b.effective_week));
-    const src = metric === 'manual' ? 'Logged by hand' : metric.startsWith('food') ? 'From the Food screens (calorie target and band in Settings)' : metric.startsWith('training') ? 'From Apple Health. One gym session recorded by both Apple Workout and Heavy counts once.' : metric.startsWith('sleep') ? `From Apple Health. A night counts when sleep starts by ${life.settings().health.sleep_cutoff} (Settings).` : 'From Apple Health';
+    const track = TRACK[m?.tracker];
+    const src = metric === 'manual' ? 'Logged by hand' : metric.startsWith('food') ? 'From the Food screens (calorie target and band in Settings)' : `Filled in from what you log under ${track?.label ?? 'a tracker'}.`;
     const season = week.season;
     return h('div', { class: 'form' },
       h('div', { class: 'card inset' },
         h('p', { class: 'td-rule' }, describeVersion(t.version, { unit: t.target.unit, metric })),
         h('p', { class: 'hint' }, src),
-        r ? h('p', { class: 'td-res' }, `${resultLine(r, t.target.unit)} · ${statusText(r)}`) : h('p', { class: 'hint' }, t.noData ? 'No Apple Health sync covers this week yet, so it is left out rather than scored 0.' : 'Not scored this week.')),
+        r ? h('p', { class: 'td-res' }, `${resultLine(r, t.target.unit)} · ${statusText(r)}`) : h('p', { class: 'hint' }, t.noData ? 'Nothing logged this week yet, so it is left out rather than scored 0.' : 'Not scored this week.')),
       t.days?.length ? h('div', { class: 'group' }, t.days.map((d, i) => h('div', { class: 'row' },
         h('span', { class: 'row-main' }, h('span', { class: 'row-label' }, fmtDay(d.date))),
-        h('span', { class: 'row-value' }, d.date > week.dates[week.dates.length - 1] || d.date > today() ? 'to come' : d.value === null ? 'no data' : m?.boolean ? (d.value ? 'counts' : 'no') : `${fmtN(d.value)} ${t.target.unit}`),
+        h('span', { class: 'row-value' }, d.date > week.dates[week.dates.length - 1] || d.date > today() ? 'to come' : d.value === null ? 'not logged' : m?.boolean ? (d.value ? 'counts' : 'no') : `${fmtN(d.value)} ${t.target.unit}`),
         r?.hits?.[i] ? chip('✓', 'accent') : null,
-        metric !== 'manual' && d.date <= today() ? h('button', { class: 'link-btn', type: 'button', onclick: () => { close(); openOverrideSheet(metric, d.date, t.target.name); } }, 'Fix') : null))) : null,
+        track && d.date <= today() ? h('button', { class: 'link-btn', type: 'button', onclick: () => { close(); track.open(d.date); } }, 'Log') : null))) : null,
       h('p', { class: 'eyebrow' }, 'Versions'),
       h('div', { class: 'group' }, versions.map((v) => h('div', { class: 'row' }, h('span', { class: 'row-main' },
         h('span', { class: 'row-label' }, `From ${fmtWeek(v.effective_week)}`),
         h('span', { class: 'entry-sub' }, describeVersion(v, { unit: t.target.unit, metric: v.source || t.target.source })),
         v.reason ? h('span', { class: 'entry-sub reason' }, v.reason) : null)))),
-      metric === 'manual' ? h('button', { class: 'btn block', type: 'button', onclick: () => { close(); openLogSheet(t.target); } }, 'Log time') : null,
+      metric === 'manual' ? h('button', { class: 'btn block', type: 'button', onclick: () => { close(); openLogSheet(t.target); } }, 'Log') : null,
       season && season.end >= today() ? h('button', { class: 'btn block', type: 'button', onclick: () => { close(); openVersionEditor(t.target); } }, 'Change this target') : null);
-  });
-}
-
-// ---- manual fix for an automatic day (e.g. lights out without the Watch on) ---------------------------
-export function openOverrideSheet(metric, date, label = '') {
-  const id = `${metric}:${date}`;
-  const cur = life.get(id);
-  const m = METRICS[metric];
-  openSheet(`Fix ${fmtDay(date)}`, (close) => {
-    const val = numInput(cur ? cur.value : '', { placeholder: m?.unit ?? '' });
-    return h('div', { class: 'form' },
-      h('p', { class: 'hint' }, `${label || m?.label}: replace what ${metric.startsWith('food') ? 'the Food log' : 'Apple Health'} says for this day. Use it when the data is wrong (for example, lights out on time but the Watch was charging).`),
-      m?.boolean
-        ? h('div', { class: 'row-btns' },
-          h('button', { class: 'btn primary', type: 'button', onclick: () => { life.save({ id, kind: 'override', metric, date, value: 1 }); toast('Saved: counts'); close(); } }, 'Counts'),
-          h('button', { class: 'btn', type: 'button', onclick: () => { life.save({ id, kind: 'override', metric, date, value: 0 }); toast('Saved: does not count'); close(); } }, 'Does not count'))
-        : h('div', { class: 'stack-s' }, field(`Value (${m?.unit ?? ''})`, val), h('button', { class: 'btn primary block', type: 'button', onclick: () => {
-          const n = Number(val.value);
-          if (!Number.isFinite(n) || n < 0) { toast('Enter a number', 'bad'); return; }
-          life.save({ id, kind: 'override', metric, date, value: n }); toast('Saved'); close();
-        } }, 'Save')),
-      cur ? h('button', { class: 'btn danger-outline block', type: 'button', onclick: () => { life.remove(id); toast('Back to the automatic value'); close(); } }, 'Remove the fix') : null);
   });
 }
 
@@ -111,7 +91,7 @@ export function openComponentDetail(c, week) {
     const ctx = life.context();
     const rows = [];
     rows.push(h('div', { class: 'card inset' },
-      h('div', { class: 'cd-top' }, h('span', { class: 'cd-score' }, part.score === null ? 'No data' : `${scoreText(part.score)}%`),
+      h('div', { class: 'cd-top' }, h('span', { class: 'cd-score' }, part.score === null ? 'Not logged' : `${scoreText(part.score)}%`),
         h('span', { class: 'hint' }, `Weight ${week.weights[c]}${share !== undefined && Math.abs(share * 100 - week.weights[c]) > 0.5 ? ` (counts as ${Math.round(share * 100)} this week, after sharing out missing parts)` : ''}`)),
       part.score !== null ? bar(part.score, undefined, COMPONENT_COLOR[c]) : null));
     if (c === 'goals') {
@@ -123,10 +103,11 @@ export function openComponentDetail(c, week) {
     } else {
       const tr = week.trackers[c];
       const std = standardAt(ctx, season, c, week.ws);
-      rows.push(h('p', { class: 'td-rule' }, `Standard: ${describeVersion(std, { metric: tr?.metric, unit: c === 'sleep' ? 'nights' : c === 'training' ? 'sessions' : c === 'food' ? 'days' : '' })}`));
-      if (c === 'body') rows.push(h('p', { class: 'hint' }, tr?.scan ? `Latest scan in this season: ${tr.scan.value}% on ${fmtDM(tr.scan.date)} (${tr.scan.source}). Each week carries the latest scan until the next.` : 'No InBody scan in this season yet, so this part is skipped and its weight shared out.'));
+      rows.push(h('p', { class: 'td-rule' }, `Standard: ${describeVersion(std, { metric: tr?.metric, unit: c === 'sleep' ? 'h' : c === 'training' ? 'sessions' : c === 'food' ? 'days' : '' })}`));
+      if (c === 'body') rows.push(h('p', { class: 'hint' }, tr?.scan ? `Latest body fat in this season: ${tr.scan.value}% on ${fmtDM(tr.scan.date)}. Each week carries the latest measurement until the next.` : 'No body fat logged in this season yet, so this part is skipped and its weight shared out.'));
       else if (tr?.result) rows.push(h('p', { class: 'hint' }, `${resultLine(tr.result)} · ${statusText(tr.result)}`));
-      else if (tr?.noData) rows.push(h('p', { class: 'hint' }, 'No Apple Health sync covers this week, so this part shows "no data" and its weight is shared out instead of scoring 0.'));
+      else if (tr?.noData) rows.push(h('p', { class: 'hint' }, 'Nothing logged this week, so this part is left out and its weight shared out instead of scoring 0.'));
+      if (TRACK[c]) rows.push(h('button', { class: 'btn primary block', type: 'button', onclick: () => { close(); TRACK[c].open(); } }, `Log ${TRACK[c].label.toLowerCase()}`));
       if (season && season.end >= today()) rows.push(h('button', { class: 'btn block', type: 'button', onclick: () => { close(); openStandardEditor(season, c); } }, `Change the ${TRACKER_LABEL[c].toLowerCase()} standard`));
     }
     if (season && season.end >= today()) rows.push(h('button', { class: 'btn block', type: 'button', onclick: () => { close(); openWeightsEditor(season); } }, 'Change weights'));
@@ -162,7 +143,7 @@ export function openCheckin(ws) {
           return h('span', { class: 'ci-part' }, h('span', { class: 'comp-dot', style: `background:${COMPONENT_COLOR[c]}` }), `${componentLabel(c)} ${p.score === null ? '–' : scoreText(p.score)}`);
         })),
         h('div', { class: 'group' }, goals.map(({ g, t }) => h('div', { class: 'row' },
-          h('span', { class: 'row-main' }, h('span', { class: 'row-label' }, `${g.goal.name}: ${t.target.name}`), h('span', { class: 'entry-sub' }, t.result ? resultLine(t.result, t.target.unit) : t.off ? 'Off' : 'No data')),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-label' }, `${g.goal.name}: ${t.target.name}`), h('span', { class: 'entry-sub' }, t.result ? resultLine(t.result, t.target.unit) : t.off ? 'Off' : 'Not logged')),
           h('span', { class: 'row-value' }, t.result ? `${scoreText(t.result.score)}%` : '–'))))),
       fields.map((f) => f[1]),
       h('details', { class: 'help' }, h('summary', {}, `Adjust next week (from ${fmtDM(next)})`),

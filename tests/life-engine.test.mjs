@@ -1,31 +1,30 @@
-// The Life Score engine against the December seed: versions per week, missing data, weights, week counts.
+// The Life Score engine against a sample season: versions per week, missing data, weights, week counts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { templateToRecords } from '../js/life/template.js';
-import { buildContext, scoreWeekFull, changeMarkers, behindPace, syncState } from '../js/life/engine.js';
-import { checkWeights, checkVersion, checkSeason, copySeason, versionAt, seasonForWeek, earliestEffectiveWeek, mergeSettings } from '../js/life/model.js';
+import { buildContext, scoreWeekFull, changeMarkers, behindPace } from '../js/life/engine.js';
+import { checkWeights, checkVersion, checkSeason, copySeason, versionAt, seasonForWeek, earliestEffectiveWeek, mergeSettings, suggestSeasonDates, seasonRecords, freshStartRecords } from '../js/life/model.js';
 import { tasksForDay, weekTasks, doneSet } from '../js/life/tasks.js';
 import { dueNotifications, inWindow } from '../js/life/notify.js';
 import { istParts, addDays } from '../js/life/dates.js';
 import { pct } from '../js/life/score.js';
 
-const TPL = JSON.parse(readFileSync(new URL('../seed/2026-12-december.json', import.meta.url)));
+const TPL = JSON.parse(readFileSync(new URL('./fixtures/season.json', import.meta.url)));
 let n = 0;
 const newId = () => `id${++n}`;
 const base = () => { n = 0; return templateToRecords(TPL, newId); };
 const find = (recs, kind, name) => recs.find((r) => r.kind === kind && r.name === name);
 const FOOD_SETTINGS = { calorie_target: 2000, calorie_band_pct: 10 };
 
-function ctxFor(records, { today = '2026-12-06', food = [], samples = [], runs = [] } = {}) {
-  return buildContext({ records, food: { entries: food, settings: FOOD_SETTINGS }, health: { samples, runs }, today });
+function ctxFor(records, { today = '2026-12-06', food = [], tracked = [] } = {}) {
+  return buildContext({ records: [...records, ...tracked], food: { entries: food, settings: FOOD_SETTINGS }, today });
 }
 const log = (target, date, amount) => ({ id: newId(), kind: 'log', target_id: target.id, date, amount });
 const meal = (date, kcal) => ({ id: newId(), date, kcal, deleted: false });
-const W = (date, src = 'Apple Watch') => ({ type: 'workout', start_at: `${date}T01:30:00.000Z`, end_at: `${date}T02:30:00.000Z`, source: src, value: 60, meta: {} });
-const night = (date, hhmm) => ({ type: 'sleep', start_at: new Date(`${date}T${hhmm}:00+05:30`).toISOString(), end_at: new Date(Date.parse(`${date}T${hhmm}:00+05:30`) + 7 * 3600000).toISOString(), source: 'Apple Watch', meta: { stage: 'core' } });
+const W = (date, minutes = 60) => ({ id: newId(), kind: 'log', metric: 'workout', type: 'Running', date, minutes });
+const night = (date, hours) => ({ id: `sleep:${date}`, kind: 'log', metric: 'sleep', date, minutes: hours * 60 });
 const WEEK1 = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'];
-const run = (from, to) => ({ at: `${to}T03:00:00.000Z`, from, to });
 
 test('seed loads into one season with goals, targets, versions, standards, weights and tasks', () => {
   const r = base();
@@ -58,13 +57,13 @@ test('a full week 1: GMAT 80%, Family off, trackers scored, Life Score assembled
   const gmat = find(r, 'target', 'Study minutes');
   const recs = [...r, log(gmat, '2026-11-30', 120), log(gmat, '2026-12-02', 120), log(gmat, '2026-12-04', 120)];
   const food = WEEK1.slice(0, 5).map((d) => meal(d, 2000)); // 5 days within target
-  const samples = [W('2026-11-30'), W('2026-12-02'), W('2026-12-05'), ...WEEK1.map((d, i) => night(d, i < 5 ? '23:10' : '23:50'))];
-  const wk = scoreWeekFull(ctxFor(recs, { today: '2026-12-07', food, samples, runs: [run('2026-11-30', '2026-12-07')] }), '2026-11-30');
+  const tracked = [W('2026-11-30'), W('2026-12-02'), W('2026-12-05'), ...WEEK1.map((d, i) => night(d, i < 5 ? 7.5 : 6))];
+  const wk = scoreWeekFull(ctxFor(recs, { today: '2026-12-07', food, tracked }), '2026-11-30');
   const g = (name) => wk.goals.find((x) => x.goal.name === name);
   assert.equal(pct(g('GMAT').score), 80);
   assert.equal(g('Family').score, null); // off in Bangalore weeks
   assert.equal(g('Body').score, 1); // 5 calorie days, 3 sessions (race week)
-  assert.equal(g('Sleep').score, 1); // 5 nights by 23:30
+  assert.equal(g('Sleep').score, 1); // 4 nights of 7 h needed
   assert.equal(wk.trackers.food.score, 1);
   assert.equal(pct(wk.trackers.training.score), 75); // 3 of 4 sessions
   assert.equal(wk.trackers.body.noData, true); // no scan this season yet: skipped
@@ -81,20 +80,48 @@ test('week counts when the Main quest days minimum is met and goals are at least
   const r = base();
   const gmat = find(r, 'target', 'Study minutes');
   const recs = [...r, ...WEEK1.slice(0, 4).map((d) => log(gmat, d, 105))];
-  const wk = scoreWeekFull(ctxFor(recs, { today: '2026-12-07', runs: [run('2026-11-30', '2026-12-07')], samples: [W('2026-11-30'), W('2026-12-01'), W('2026-12-02'), ...WEEK1.map((d) => night(d, '23:00'))], food: WEEK1.map((d) => meal(d, 2000)) }), '2026-11-30');
+  const wk = scoreWeekFull(ctxFor(recs, { today: '2026-12-07', tracked: [W('2026-11-30'), W('2026-12-01'), W('2026-12-02'), ...WEEK1.map((d) => night(d, 8))], food: WEEK1.map((d) => meal(d, 2000)) }), '2026-11-30');
   assert.equal(wk.mainDaysMet, true);
   assert.equal(wk.counts, true);
 });
 
-test('missing Apple Health sync is "no data", not zero; a sync with zero workouts scores zero', () => {
+test('sleep not logged all week is left out, not zero; no workouts logged is zero', () => {
   const r = base();
   const none = scoreWeekFull(ctxFor(r, { today: '2026-12-07' }), '2026-11-30');
-  assert.equal(none.trackers.training.noData, true);
   assert.equal(none.trackers.sleep.noData, true);
   assert.equal(none.goals.find((g) => g.goal.name === 'Sleep').score, null);
-  assert.ok(none.life.skipped.includes('training'));
-  const synced = scoreWeekFull(ctxFor(r, { today: '2026-12-07', runs: [run('2026-11-30', '2026-12-07')] }), '2026-11-30');
-  assert.equal(synced.trackers.training.score, 0);
+  assert.ok(none.life.skipped.includes('sleep'));
+  assert.equal(none.trackers.training.score, 0);
+  const one = scoreWeekFull(ctxFor(r, { today: '2026-12-07', tracked: [night('2026-12-01', 8)] }), '2026-11-30');
+  assert.equal(pct(one.trackers.sleep.score), 20); // 1 of 5 nights: once you log, gaps count
+});
+
+test('body fat: the latest entry with a body fat value in the season is scored', () => {
+  const r = base();
+  const b = (date, body_fat, weight = null) => ({ id: `body:${date}`, kind: 'log', metric: 'body', date, body_fat, weight });
+  const wk = scoreWeekFull(ctxFor(r, { today: '2026-12-07', tracked: [b('2026-11-20', 15), b('2026-12-01', 19), b('2026-12-03', null, 74)] }), '2026-11-30');
+  assert.deepEqual(wk.trackers.body.scan, { date: '2026-12-01', value: 19 });
+  assert.equal(wk.trackers.body.score, 0.5);
+});
+
+test('a January season set up in the last week of December scores from its first partial week', () => {
+  const draft = { start: '2027-01-01', end: '2027-01-31', status: 'draft' };
+  for (const today of ['2026-12-27', '2026-12-28', '2026-12-31', '2027-01-02']) assert.equal(earliestEffectiveWeek(draft, today), '2026-12-28', today);
+  const live = { ...draft, status: 'live' };
+  assert.equal(earliestEffectiveWeek(live, '2026-12-30'), '2026-12-28');
+  assert.equal(earliestEffectiveWeek(live, '2027-01-13'), '2027-01-18');
+  assert.equal(earliestEffectiveWeek(live, '2027-01-13', { isNew: true }), '2027-01-11');
+  assert.deepEqual(suggestSeasonDates('2026-12-27'), { start: '2027-01-01', end: '2027-01-31', name: 'January 2027' });
+  assert.deepEqual(suggestSeasonDates('2027-02-03'), { start: '2027-02-01', end: '2027-02-28', name: 'February 2027' });
+});
+
+test('deleting a season takes its own records only; a fresh start keeps settings only', () => {
+  const r = base();
+  const gmat = find(r, 'target', 'Study minutes');
+  const all = [...r, log(gmat, '2026-12-01', 60), night('2026-12-01', 8), W('2026-12-01'), { id: 'n1', kind: 'note', date: '2026-12-01', text: 'x' }, { id: 'settings', kind: 'settings' }];
+  const gone = new Set(seasonRecords(find(r, 'season', 'December 2026'), all).map((x) => x.id));
+  assert.deepEqual(all.filter((x) => !gone.has(x.id)).map((x) => x.name ?? x.metric ?? x.kind).sort(), ['Medicines', 'note', 'settings', 'sleep', 'workout']);
+  assert.deepEqual(all.filter((x) => !freshStartRecords(all).includes(x)).map((x) => x.id), ['settings']);
 });
 
 test('changing a target mid-season leaves past weeks unchanged', () => {
@@ -197,15 +224,11 @@ test('notifications: check-in Sunday 10:00, task reminder once, nothing when don
   assert.equal(inWindow('10:00', 10 * 60 + 30, 30), false);
 });
 
-test('settings default to Sunday 10:00 check-in, morning Shortcut, 23:30 sleep cut-off; health staleness', () => {
-  const s = mergeSettings({ checkin: { time: '09:30' } });
+test('settings: defaults fill gaps, and old Apple Health settings are ignored', () => {
+  const s = mergeSettings({ checkin: { time: '09:30' }, health: { sleep_cutoff: '23:30' } });
   assert.equal(s.checkin.day, 6);
   assert.equal(s.checkin.time, '09:30');
-  assert.equal(s.health.sleep_cutoff, '23:30');
-  const ctx = ctxFor(base(), { runs: [{ at: '2026-12-01T02:30:00.000Z', from: '2026-11-29', to: '2026-12-01' }] });
-  assert.equal(syncState(ctx, Date.parse('2026-12-01T12:00:00Z')).stale, false);
-  assert.equal(syncState(ctx, Date.parse('2026-12-03T12:00:00Z')).stale, true);
-  assert.equal(addDays('2026-11-30', 34), '2027-01-03');
+  assert.equal(s.health, undefined);
 });
 
 test('check-in opens Sunday 10:00 for that week, stays open, and is late after Sunday', async () => {

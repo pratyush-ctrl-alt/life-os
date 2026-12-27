@@ -1,7 +1,5 @@
 // Life OS server routes, run inside the Cloudflare Worker (worker.js sends requests here).
 //
-//   POST /api/health-ingest   from the Apple Health Shortcut. Header X-Ingest-Key (or "key" in the body).
-//                             Body: { workouts, sleep, body_fat, weight, lean_mass, steps, days } (see HEALTH_SHORTCUT.md)
 //   POST /api/push            from the app: { token, action: 'key' }  -> the web-push public key (made once)
 //                                           { token, action: 'test', endpoint? } -> sends a test notification
 //   scheduled()               Cloudflare Cron Trigger (wrangler.jsonc): sends due reminders.
@@ -12,7 +10,6 @@
 //                                     job has no phone to borrow the token from.
 //   PUSH_SUBJECT                      optional contact for push services, e.g. mailto:you@example.com
 
-import { normalizeIngest } from '../js/life/health.js';
 import { buildContext, scoreWeekFull, behindPace } from '../js/life/engine.js';
 import { dueNotifications } from '../js/life/notify.js';
 import { istParts, weekStart } from '../js/life/dates.js';
@@ -51,31 +48,6 @@ export function handleConfig(env) {
   if (!url || !key) return json(503, { ok: false, error: 'SUPABASE_URL or SUPABASE_ANON_KEY is not set in Cloudflare.' });
   if (/service_role/.test(key) || key.startsWith('sb_secret_')) return json(500, { ok: false, error: 'SUPABASE_ANON_KEY holds a secret key. Replace it with the public (anon / publishable) key.' });
   return json(200, { ok: true, url, key });
-}
-
-// ---- Apple Health ingest ---------------------------------------------------------------------------
-
-export async function handleHealthIngest(request, env, { fetchImpl = fetch, now = new Date() } = {}) {
-  if (request.method !== 'POST') return json(405, { ok: false, error: 'Use POST.' });
-  let body;
-  try {
-    const text = await request.text();
-    if (text.length > 3_000_000) return json(413, { ok: false, error: 'Too much data in one go. Send fewer days.' });
-    body = text ? JSON.parse(text) : {};
-  } catch {
-    return json(400, { ok: false, error: 'The body must be JSON (in the Shortcut: Request Body = JSON).' });
-  }
-  const key = request.headers.get('x-ingest-key') || body.key || '';
-  if (!key) return json(401, { ok: false, error: 'Missing the ingest key (header X-Ingest-Key). Copy it from the app: Settings, Apple Health.' });
-  const { samples, bad, from, to } = normalizeIngest(body, now);
-  try {
-    await rpc(env, 'life_health_ingest', { p_key: key, p_samples: samples, p_from: from, p_to: to, p_bad: bad }, fetchImpl);
-  } catch (e) {
-    return json(e.status ?? 500, { ok: false, error: e.status === 401 ? 'Wrong ingest key. Copy it again from the app: Settings, Apple Health.' : e.message });
-  }
-  const count = (t) => samples.filter((s) => s.type === t).length;
-  const summary = `Synced ${from} to ${to}: ${count('workout')} workouts, ${count('sleep')} sleep intervals, ${count('body_fat')} body fat, ${count('weight')} weight, ${count('steps')} step days${bad ? `, ${bad} rows skipped` : ''}.`;
-  return json(200, { ok: true, received: samples.length, bad, from, to, summary });
 }
 
 // ---- Web push -----------------------------------------------------------------------------------------
@@ -145,20 +117,17 @@ export async function runReminders(env, { now = new Date(), fetchImpl = fetch } 
   const life = await rpc(env, 'life_list', { p_token: token }, fetchImpl);
   const records = (life.records ?? []).filter((r) => !r.deleted).map((r) => ({ ...r.data, id: r.id, kind: r.kind, created_at: r.created_at }));
 
-  // The pace nudge needs this week's scores: food entries and health samples for this week only.
+  // The pace nudge needs this week's scores: food entries for this week only.
   const ws = weekStart(ist.date);
   let food = { entries: [], settings: {} };
-  let health = { samples: [], runs: [] };
   try {
-    const [list, cfg, h] = await Promise.all([
+    const [list, cfg] = await Promise.all([
       rpc(env, 'plate_list', { p_token: token, p_from: ws, p_to: ist.date }, fetchImpl),
       rpc(env, 'plate_config', { p_token: token }, fetchImpl),
-      rpc(env, 'life_health_list', { p_token: token, p_from: ws }, fetchImpl),
     ]);
     food = { entries: list.entries ?? [], settings: cfg.settings ?? {} };
-    health = { samples: (h.samples ?? []).map((s) => ({ ...s, value: Number(s.value) })), runs: h.runs ?? [] };
   } catch { /* reminders still go out without the pace nudge */ }
-  const ctx = buildContext({ records, food, health, today: ist.date });
+  const ctx = buildContext({ records, food, today: ist.date });
   const paceList = behindPace(scoreWeekFull(ctx, ws), ist.date);
   const due = dueNotifications(ctx, ist, new Set(cron.sent ?? []), { windowMin: 30, paceList });
   if (!due.length) return { sent: [] };

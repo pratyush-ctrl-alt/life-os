@@ -4,7 +4,7 @@
 import { h } from '../../util.js';
 import { nav, largeTitle, segmented } from '../../components.js';
 import * as life from '../store.js';
-import { versionAt, seasonState, seasonWeeks, TRACKERS, TRACKER_LABEL, TRACKER_METRIC, COMPONENTS, COMPONENT_LABEL } from '../model.js';
+import { versionAt, METRICS, seasonState, seasonWeeks, TRACKERS, TRACKER_LABEL, TRACKER_METRIC, COMPONENTS, COMPONENT_LABEL } from '../model.js';
 import { weightsAt, standardAt, scoreWeekFull } from '../engine.js';
 import { describeSchedule } from '../tasks.js';
 import { istParts, weekStart, fmtWeek, fmtDay, fmtDMY } from '../dates.js';
@@ -83,7 +83,7 @@ export function createSeasonView() {
             const later = vs.filter((v) => v.effective_week > viewWs).sort((a, b2) => a.effective_week.localeCompare(b2.effective_week));
             return h('button', { class: 'row', type: 'button', onclick: () => (ro ? null : openVersionEditor(t)) },
               h('span', { class: 'row-main' },
-                h('span', { class: 'row-label' }, t.name, h('span', { class: 'src' }, t.source === 'manual' ? 'by hand' : 'automatic')),
+                h('span', { class: 'row-label' }, t.name, h('span', { class: 'src' }, t.source === 'manual' ? 'own log' : `from ${METRICS[t.source]?.tracker ?? 'tracker'}`)),
                 h('span', { class: 'entry-sub' }, now ? describeVersion(now, { unit: t.unit, metric: now.source || t.source }) : 'Starts later'),
                 later.map((v) => h('span', { class: 'entry-sub sched' }, `From ${fmtWeek(v.effective_week)}: ${describeVersion(v, { unit: t.unit, metric: v.source || t.source })}${v.reason ? ` (${v.reason})` : ''}`))),
               !ro ? h('span', { class: 'chev' }) : null);
@@ -97,12 +97,12 @@ export function createSeasonView() {
     nodes.push(goalsBox);
 
     // Tracker standards
-    nodes.push(h('div', { class: 'stack' }, h('h2', { class: 'section-title' }, 'Tracker standards'), h('p', { class: 'hint' }, 'What a good week looks like for each permanent tracker.'),
+    nodes.push(h('div', { class: 'stack' }, h('h2', { class: 'section-title' }, 'Tracker standards'), h('p', { class: 'hint' }, 'What a good week looks like for each tracker.'),
       h('div', { class: 'group' }, TRACKERS.filter((t) => s.trackers?.[t]).map((t) => {
         const std = standardAt(ctx, s, t, viewWs);
         return h('button', { class: 'row', type: 'button', onclick: () => (ro ? null : openStandardEditor(s, t)) },
           h('span', { class: 'row-main' }, h('span', { class: 'row-label' }, TRACKER_LABEL[t]),
-            h('span', { class: 'entry-sub' }, std ? describeVersion(std, { metric: TRACKER_METRIC[t], unit: { food: 'days', training: 'sessions', sleep: 'nights', steps: 'steps' }[t] }) : 'Not set')),
+            h('span', { class: 'entry-sub' }, std ? describeVersion(std, { metric: TRACKER_METRIC[t], unit: { food: 'days', training: 'sessions', sleep: 'h', steps: 'steps' }[t] }) : 'Not set')),
           !ro ? h('span', { class: 'chev' }) : null);
       }))));
 

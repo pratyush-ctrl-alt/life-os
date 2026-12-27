@@ -44,7 +44,7 @@ function call(fn, args, { role = 'anon' } = {}) {
 const T = `'${TOKEN}'`;
 const skip = !BIN && 'PostgreSQL is not installed';
 const rec = (o = {}) => ({ id: 'r1', kind: 'log', data: { target_id: 't1', date: '2026-12-01', amount: 60 }, created_at: '2026-12-01T05:00:00.000Z', updated_at: '2026-12-01T05:00:00.000Z', deleted: false, ...o });
-const S = (o = {}) => ({ type: 'workout', start_at: '2026-12-01T01:30:00.000Z', end_at: '2026-12-01T02:30:00.000Z', source: 'Heavy', value: 60, unit: 'min', meta: {}, ...o });
+
 
 before(() => {
   if (skip) return;
@@ -78,8 +78,7 @@ test('life schema can be run twice and leaves plate_* alone', { skip }, () => {
 });
 
 test('the public key alone cannot touch life tables', { skip }, () => {
-  for (const sql of ['select * from life_records', 'select * from life_secret', 'select * from life_health_samples',
-    'select * from life_push_subs', "insert into life_records (id, kind) values ('x', 'log')"]) {
+  for (const sql of ['select * from life_records', 'select * from life_secret',     'select * from life_push_subs', "insert into life_records (id, kind) values ('x', 'log')"]) {
     const r = psql(sql, { role: 'anon' });
     assert.equal(r.ok, false, sql);
     assert.match(r.err, /permission denied/);
@@ -88,7 +87,7 @@ test('the public key alone cannot touch life tables', { skip }, () => {
 
 test('every life function refuses a wrong token', { skip }, () => {
   for (const [fn, args] of [['life_ping', `'nope'`], ['life_list', `'nope'`], ['life_upsert', `'nope', ${lit([rec()])}`],
-    ['life_health_list', `'nope', '2026-12-01'`], ['life_ingest_key', `'nope', false`], ['life_push_state', `'nope'`],
+    ['life_push_state', `'nope'`],
     ['life_vapid', `'nope', null, null`], ['life_cron', `'nope', now()`]]) {
     const r = psql(`select ${fn}(${args});`, { role: 'anon' });
     assert.equal(r.ok, false, fn);
@@ -115,23 +114,24 @@ test('records: unknown kinds and missing ids are refused in plain English', { sk
   assert.match(call('life_upsert', `${T}, ${lit([rec({ id: '' })])}`).error, /no id/);
 });
 
-test('health ingest: needs the ingest key, and running it twice creates no duplicates', { skip }, () => {
-  const key = call('life_ingest_key', `${T}, false`).key;
-  assert.equal(key.length, 64);
-  assert.equal(call('life_ingest_key', `${T}, false`).key, key, 'stable until rotated');
-  const bad = call('life_health_ingest', `'wrong-key-wrong-key-wrong', ${lit([S()])}, '2026-11-29', '2026-12-01'`);
-  assert.match(bad.error, /ingest key/);
-  const app = call('life_health_ingest', `${T}, ${lit([S()])}, '2026-11-29', '2026-12-01'`);
-  assert.equal(app.ok, false, 'the app token is not the ingest key');
-  for (let i = 0; i < 2; i++) assert.equal(call('life_health_ingest', `'${key}', ${lit([S(), S({ source: 'Apple Watch', start_at: '2026-12-01T01:32:00.000Z' })])}, '2026-11-29', '2026-12-01'`).ok, true);
-  assert.equal(psql('select count(*) from life_health_samples').out, '2');
-  const h = call('life_health_list', `${T}, '2026-11-25'`);
-  assert.equal(h.samples.length, 2);
-  assert.equal(h.runs.length, 2);
-  assert.equal(h.runs[0].from, '2026-11-29');
-  const rotated = call('life_ingest_key', `${T}, true`).key;
-  assert.notEqual(rotated, key);
-  assert.match(call('life_health_ingest', `'${key}', ${lit([S()])}, '2026-11-29', '2026-12-01'`).error, /ingest key/);
+test('hand-logged sleep fits the existing table, and saving a day again replaces it', { skip }, () => {
+  const sleep = (minutes, at) => rec({ id: 'sleep:2027-01-01', data: { metric: 'sleep', date: '2027-01-01', minutes }, updated_at: at });
+  call('life_upsert', `${T}, ${lit([sleep(420, '2027-01-01T04:00:00.000Z')])}`);
+  call('life_upsert', `${T}, ${lit([sleep(450, '2027-01-01T05:00:00.000Z')])}`);
+  const rows = call('life_list', T).records.filter((r) => r.id === 'sleep:2027-01-01');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].data.minutes, 450);
+});
+
+test('upgrading: the Apple Health functions and key go, collected samples stay', { skip }, () => {
+  assert.ok(psql(`create table life_health_samples (type text); insert into life_health_samples values ('sleep');
+    insert into life_secret values ('ingest_key', 'old');
+    create function life_ingest_key(p_token text, p_rotate boolean default false) returns jsonb language sql as $$ select '{}'::jsonb $$;`).ok);
+  const r = psql(readFileSync(new URL('../supabase/life-schema.sql', import.meta.url), 'utf8'));
+  assert.ok(r.ok, r.err);
+  assert.equal(psql("select count(*) from pg_proc where proname in ('life_ingest_key','life_health_ingest','life_health_list')").out, '0');
+  assert.equal(psql("select count(*) from life_secret where name = 'ingest_key'").out, '0');
+  assert.equal(psql('select count(*) from life_health_samples').out, '1');
 });
 
 test('push: subscribe, state, vapid set once, record and forget expired devices', { skip }, () => {

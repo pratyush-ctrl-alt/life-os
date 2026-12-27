@@ -1,8 +1,8 @@
-// Worker routes with a fake Supabase: health ingest and the reminder job.
+// Worker routes with a fake Supabase: the reminder job, push and config.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { handleHealthIngest, runReminders, handlePush, handleConfig } from '../server/life-api.mjs';
+import { runReminders, handlePush, handleConfig } from '../server/life-api.mjs';
 import { templateToRecords } from '../js/life/template.js';
 import { b64url } from '../server/webpush.mjs';
 
@@ -23,27 +23,6 @@ function fakeDb(handlers) {
   };
   return { calls, fetchImpl };
 }
-const req = (body, headers = {}) => new Request('https://app/api/health-ingest', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers });
-
-test('health ingest: forwards normalised samples with the key, and summarises', async () => {
-  const db = fakeDb({ life_health_ingest: () => ({ ok: true }) });
-  const res = await handleHealthIngest(req({ workouts: '2026-12-01T07:00:00+05:30 | 2026-12-01T08:00:00+05:30 | | Heavy | Strength', days: 3 }, { 'X-Ingest-Key': 'k'.repeat(64) }), ENV, { fetchImpl: db.fetchImpl, now: new Date('2026-12-02T03:00:00Z') });
-  const body = await res.json();
-  assert.equal(res.status, 200);
-  assert.match(body.summary, /1 workouts/);
-  assert.equal(db.calls[0].args.p_key, 'k'.repeat(64));
-  assert.equal(db.calls[0].args.p_samples[0].source, 'Heavy');
-  assert.equal(db.calls[0].args.p_from, '2026-11-30');
-});
-
-test('health ingest: missing key, wrong key and bad JSON get plain answers', async () => {
-  const db = fakeDb({ life_health_ingest: () => new Response(JSON.stringify({ code: 'PT401', message: 'Wrong or missing ingest key.' }), { status: 401 }) });
-  assert.equal((await handleHealthIngest(req({}), ENV, { fetchImpl: db.fetchImpl })).status, 401);
-  const wrong = await handleHealthIngest(req({ key: 'x'.repeat(30) }), ENV, { fetchImpl: db.fetchImpl });
-  assert.equal(wrong.status, 401);
-  assert.match((await wrong.json()).error, /Wrong ingest key/);
-  assert.equal((await handleHealthIngest(req('{nope', { 'X-Ingest-Key': 'k' }), ENV, { fetchImpl: db.fetchImpl })).status, 400);
-});
 
 async function subscription() {
   const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
@@ -52,7 +31,7 @@ async function subscription() {
 
 test('reminders: Sunday 10:00 sends the check-in once, records it, makes VAPID keys on first use', async () => {
   let n = 0;
-  const recs = templateToRecords(JSON.parse(readFileSync(new URL('../seed/2026-12-december.json', import.meta.url))), () => `id${++n}`)
+  const recs = templateToRecords(JSON.parse(readFileSync(new URL('./fixtures/season.json', import.meta.url))), () => `id${++n}`)
     .map(({ id, kind, ...data }) => ({ id, kind, data, created_at: '2026-11-29T00:00:00Z', deleted: false }));
   const sub = await subscription();
   const stored = {};
@@ -62,7 +41,6 @@ test('reminders: Sunday 10:00 sends the check-in once, records it, makes VAPID k
     life_list: () => ({ records: recs }),
     plate_list: () => ({ entries: [] }),
     plate_config: () => ({ settings: { calorie_target: 2000, calorie_band_pct: 10 } }),
-    life_health_list: () => ({ samples: [], runs: [] }),
     life_vapid: (a) => { if (a.p_public && !stored.public) { stored.public = a.p_public; stored.private = a.p_private; } return { ...stored }; },
     life_push_record: (a) => { recorded = a; return { ok: true }; },
   });

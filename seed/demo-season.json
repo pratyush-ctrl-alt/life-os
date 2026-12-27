@@ -1,0 +1,28 @@
+{
+  "about": "Made-up season for Demo mode only (js/life/demo.js). The dates are moved so that it started two weeks ago. Never loaded into a real database.",
+  "season": { "name": "Demo season", "start": "2027-01-04", "end": "2027-02-14", "trackers": { "food": true, "training": true, "sleep": true, "body": true, "steps": false }, "counts_threshold": 80 },
+  "goals": [
+    { "key": "learn", "name": "Learn a skill", "bucket": "main_quest", "why": "Sample goal, logged by hand.",
+      "targets": [{ "name": "Practice minutes", "source": "manual", "unit": "min", "presets": [30, 60, 90], "versions": [{ "day_threshold": 30, "days_minimum": 4, "weekly_volume": 240, "reason": "Sample" }] }] },
+    { "key": "fit", "name": "Get fitter", "bucket": "arc", "why": "Sample goal, filled in from the workouts you log.",
+      "targets": [{ "name": "Workouts", "source": "training.sessions", "unit": "sessions", "versions": [{ "day_threshold": 1, "days_minimum": 3, "weekly_volume": 3, "reason": "Sample" }] }] },
+    { "key": "rest", "name": "Rest well", "bucket": "routine", "why": "Sample goal, filled in from the sleep you log.",
+      "targets": [{ "name": "Nights of 7 hours", "source": "sleep.hours", "unit": "h", "versions": [{ "day_threshold": 7, "days_minimum": 5, "weekly_volume": 0, "reason": "Sample" }] }] }
+  ],
+  "standards": [
+    { "tracker": "food", "day_threshold": 1, "days_minimum": 5, "weekly_volume": 0 },
+    { "tracker": "training", "day_threshold": 1, "days_minimum": 0, "weekly_volume": 4 },
+    { "tracker": "sleep", "day_threshold": 7, "days_minimum": 5, "weekly_volume": 0 },
+    { "tracker": "body", "direction": "at_most", "target": 18, "zero_at": 28 },
+    { "tracker": "steps", "day_threshold": 8000, "days_minimum": 5, "weekly_volume": 0 }
+  ],
+  "weights": {
+    "weights": { "goals": 40, "food": 20, "training": 20, "sleep": 15, "body": 5, "steps": 0, "tasks": 0 },
+    "floors": { "goals": 0, "food": 5, "training": 5, "sleep": 5, "body": 5, "steps": 5, "tasks": 0 },
+    "buckets": { "main_quest": 50, "arc": 35, "routine": 15 }
+  },
+  "tasks": [
+    { "name": "Stretch", "schedule": { "type": "daily" }, "reminder_time": "", "supports": "fit" },
+    { "name": "Call a friend", "schedule": { "type": "weekly", "remind_day": 6 }, "reminder_time": "" }
+  ]
+}

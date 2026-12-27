@@ -39,7 +39,7 @@ This repository's work is on the branch `claude/kind-knuth-2mqb7q` (the reposito
 ### B3. Variables (Worker → Settings → Variables and Secrets → Add, type **Secret**)
 | Variable | Value | Needed for |
 |---|---|---|
-| `SUPABASE_URL` | same Project URL as in the app | Apple Health sync, notifications, AI estimates |
+| `SUPABASE_URL` | same Project URL as in the app | notifications, AI estimates, connecting the phone |
 | `SUPABASE_ANON_KEY` | same public (anon / publishable) key as in the app | same |
 | `APP_TOKEN` | your app token (the one in `schema.sql`) | reminders: the scheduled job has no phone to take the token from |
 | `PUSH_SUBJECT` (optional) | `mailto:` plus an email address of yours | push services may contact this address about problems; without it a placeholder is used |
@@ -54,23 +54,23 @@ Save. Workers pick variables up straight away.
 1. Open the `…workers.dev` address in Safari.
 2. **Season** → gear (Settings) → **Database**: enter only your **token** (the same value as `APP_TOKEN` in Cloudflare) → **Save connection**. The project URL and public key are fetched from the Worker's `SUPABASE_URL` and `SUPABASE_ANON_KEY`; if that fails, fill them in under **Advanced**.
 3. Share → **Add to Home Screen**. Open it **from the icon** and enter the token once more if Settings is empty (the home-screen app has its own storage).
-4. **Home → Load December 2026.** This reads [`seed/2026-12-december.json`](seed/2026-12-december.json) into your database: the season (30 Nov 2026 to Sun 3 Jan 2027), goals, targets with the race-week and away-week versions, tracker standards, weights (tasks 0) and tasks (Medicines 22:30, Foam rolling daily, Call extended family weekly). Change anything in **Season** afterwards.
-5. **Settings → Notifications → Turn on for this device**, allow, then **Send test**. (iOS 16.4 or later; only works from the home-screen icon.)
-6. **Settings → Weekly check-in**: Sunday 10:00 is set; change it if you like.
+4. **Used the app before?** Settings → **Start fresh** clears the old seasons, goals, tasks and logs. Settings and food stay.
+5. **Season → New season.** Pick the dates, add goals and targets, check the tracker standards and weights (they start with editable defaults), then tap **Switch on**. A new season scores nothing until it is switched on.
+6. **Settings → Notifications → Turn on for this device**, allow, then **Send test**. (iOS 16.4 or later; only works from the home-screen icon.)
+7. **Settings → Weekly check-in**: Sunday 10:00 is set; change it if you like.
 
 ---
 
-## Part D. Apple Health Shortcut (10 minutes)
+## Part D. Coming from the Apple Shortcuts version
 
-Follow [HEALTH_SHORTCUT.md](HEALTH_SHORTCUT.md). In short: Settings → Apple Health → **Show Shortcut key** and **Copy address**, build the Shortcut, and add a daily personal automation at 08:00.
+1. On the iPhone, delete the **Life OS Health sync** automation and Shortcut. The address they post to no longer exists.
+2. Optional tidy-up: run [`supabase/life-schema.sql`](supabase/life-schema.sql) again. It removes the Shortcut's database functions and key. The samples it collected are no longer used but are kept; the file shows the two lines that delete them.
 
 ### If something fails
 | It says | What to do |
 |---|---|
 | "Database update needed" (chip or Settings) | Run `life-schema.sql` (Part A). |
 | "Wrong or missing token" | The app's token differs from the database's. Same fix as in the calorie tracker. |
-| Shortcut: "Wrong ingest key" | Copy the key again from Settings → Apple Health. "Make a new key" invalidates the old one. |
-| Shortcut: "missing SUPABASE_URL or SUPABASE_ANON_KEY" | Add them in Cloudflare (B3). |
 | Notifications: "Open the app from its Home Screen icon" | Notifications only work in the installed app on iPhone. |
 | Test notification never arrives | Check the phone's Settings → Notifications → Life OS is allowed and Focus is off; turn notifications off and on in the app. Keep a calendar alarm as a backup for Sunday. |
 | No reminders at all | `APP_TOKEN` missing in Cloudflare (B3), or no device turned on. The Worker's **Logs** show what each 5-minute run did. |
@@ -79,8 +79,8 @@ Follow [HEALTH_SHORTCUT.md](HEALTH_SHORTCUT.md). In short: Settings → Apple He
 
 ## Part E. Changing things later
 
-- Everything season by season (goals, targets, standards, weights, tasks, reminder times, the check-in time, the sleep cut-off) is edited in the app. No code changes are needed.
-- New season: **Season → New season** copies the last season into a draft (or start blank, or load a season file). Check it and tap **Switch on**.
+- Everything season by season (goals, targets, standards, weights, tasks, reminder times, the check-in time) is edited in the app. No code changes are needed.
+- New season: **Season → New season** copies the last season into a draft (or start blank). Check it and tap **Switch on**.
 - Back up at the end of each season: **Settings → Life OS data → Download JSON**, and **Download CSV** for food.
 
 ---

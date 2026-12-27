@@ -1,11 +1,11 @@
-// Home: this week's Life Score, its parts, every goal with its 7-day strip, today's tasks, sync status,
-// and the weekly check-in card when it is open.
+// Home: this week's Life Score, its parts, every goal with its 7-day strip, today's tasks, what is
+// logged today, and the weekly check-in card when it is open.
 
 import { h } from '../../util.js';
 import { nav, toast } from '../../components.js';
 import * as life from '../store.js';
 import * as food from '../../store.js';
-import { scoreWeekFull, scoreRange, checkinDue, syncState, changeMarkers } from '../engine.js';
+import { scoreWeekFull, scoreRange, checkinDue, changeMarkers } from '../engine.js';
 import { seasonForDate, seasonWeeks, seasonState, COMPONENTS, TRACKER_LABEL } from '../model.js';
 import { tasksForDay, taskDoneId } from '../tasks.js';
 import { weekStart, addDays, istParts, fmtWeek, fmtDay, WEEKDAYS_LONG, fmtDM } from '../dates.js';
@@ -15,7 +15,8 @@ import {
   sparkline, chip, pct, fmtN,
 } from '../ui.js';
 import { openLogSheet, openTargetDetail, openComponentDetail, openCheckin } from '../sheets.js';
-import { loadSeasonFromFile } from '../editors.js';
+import { openNewSeason } from '../editors.js';
+import { TRACK, trackersFor, loggedText } from '../track-sheets.js';
 
 function greeting(min) {
   if (min < 12 * 60) return 'Good morning';
@@ -51,9 +52,9 @@ export function createHomeView() {
         h('h2', { class: 'card-title' }, upcoming ? `${upcoming.name} starts ${fmtDay(upcoming.start)}` : 'No season running'),
         h('p', { class: 'hint' }, upcoming
           ? 'Scores start in its first week. You can still adjust goals, targets and tasks before then.'
-          : drafts.length ? `You have a draft season (${drafts[0].name}). Open Season to check it and switch it on.` : 'A season holds your goals, targets, tracker standards, weights and tasks. Start one from a file (the December 2026 plan is included) or from scratch.'),
+          : drafts.length ? `You have a draft season (${drafts[0].name}). Open Season to check it and switch it on.` : 'A season holds your goals, targets, tracker standards, weights and tasks. You can log sleep, workouts and food without one.'),
         h('div', { class: 'row-btns' },
-          !upcoming && !drafts.length ? h('button', { class: 'btn primary', type: 'button', onclick: () => loadSeasonFromFile('seed/2026-12-december.json') }, 'Load December 2026') : null,
+          !upcoming && !drafts.length ? h('button', { class: 'btn primary', type: 'button', onclick: () => openNewSeason() }, 'New season') : null,
           h('button', { class: 'btn', type: 'button', onclick: () => nav.go('season') }, 'Open Season'))));
     }
 
@@ -88,7 +89,7 @@ export function createHomeView() {
         bar(week.score ?? 0, undefined, 'var(--accent)', { cls: 'thick' }),
         h('div', { class: 'hs-foot' },
           week.counts ? chip('Week counts', 'accent') : chip(week.inProgress ? 'Counts when Main quest days are met and goals ≥ ' + Math.round(week.threshold * 100) + '%' : 'Week did not count', ''),
-          week.life.skipped.length ? h('span', { class: 'hint' }, `No data yet: ${week.life.skipped.map(componentLabel).join(', ')} (weight shared out)`) : null)));
+          week.life.skipped.length ? h('span', { class: 'hint' }, `Not logged yet: ${week.life.skipped.map(componentLabel).join(', ')} (weight shared out)`) : null)));
 
       // Components
       nodes.push(h('div', { class: 'card comp-card' },
@@ -100,15 +101,15 @@ export function createHomeView() {
           let sub = '';
           if (c === 'goals') sub = `${week.goals.filter((g) => g.score !== null).length} goals scored`;
           else if (c === 'tasks') sub = week.tasks.due ? `${week.tasks.done} of ${week.tasks.due} done` : 'Nothing due yet';
-          else if (c === 'body') sub = tr?.scan ? `${tr.scan.value}% on ${fmtDM(tr.scan.date)}` : 'No scan this season';
-          else if (tr?.result) sub = resultLine(tr.result, tr.tracker === 'sleep' ? 'nights' : '');
-          else if (tr?.noData) sub = 'No Apple Health sync for this week';
+          else if (c === 'body') sub = tr?.scan ? `${tr.scan.value}% on ${fmtDM(tr.scan.date)}` : 'No body fat logged this season';
+          else if (tr?.result) sub = resultLine(tr.result);
+          else if (tr?.noData) sub = 'Nothing logged this week';
           return h('button', { class: 'comp-row', type: 'button', onclick: () => openComponentDetail(c, week) },
             h('span', { class: 'comp-dot', style: `background:${COMPONENT_COLOR[c]}` }),
             h('span', { class: 'comp-main' },
               h('span', { class: 'comp-name' }, componentLabel(c)),
               h('span', { class: 'comp-sub' }, sub)),
-            h('span', { class: 'comp-bar' }, noData ? h('span', { class: 'nodata' }, 'no data') : bar(part.score, undefined, COMPONENT_COLOR[c])),
+            h('span', { class: 'comp-bar' }, noData ? h('span', { class: 'nodata' }, 'not logged') : bar(part.score, undefined, COMPONENT_COLOR[c])),
             h('span', { class: 'comp-val' }, noData ? '–' : scoreText(part.score)),
             h('span', { class: 'comp-w' }, `${week.weights[c]}`));
         }))));
@@ -128,7 +129,7 @@ export function createHomeView() {
             return h('button', { class: 'target-row', type: 'button', onclick: () => (t.target.source === 'manual' && !off ? openLogSheet(t.target, today) : openTargetDetail(t, week)) },
               h('div', { class: 'tr-top' },
                 h('span', { class: 'tr-name' }, t.target.name),
-                h('span', { class: `tr-status ${r?.status ?? ''}` }, off ? 'Off this week' : t.noData ? 'No data' : statusText(r))),
+                h('span', { class: `tr-status ${r?.status ?? ''}` }, off ? 'Off this week' : t.noData ? 'Not logged' : statusText(r))),
               off ? h('p', { class: 'hint' }, t.version ? 'Switched off for this week' : 'Starts in a later week') : [
                 weekStrip(ws, t, { today, inSeason: (d) => d >= s.start && d <= s.end }),
                 r?.volume ? h('div', { class: 'tr-vol' }, bar(r.total, r.volume, color), h('span', {}, `${fmtN(r.total)} of ${fmtN(r.volume)} ${t.target.unit}`)) : null,
@@ -147,16 +148,13 @@ export function createHomeView() {
         h('div', { class: 'group' }, tasks.map((row) => taskRow(row, today)))));
     }
 
-    // Sync status
-    const sync = syncState(ctx);
+    // What is logged today: one tap to fill a gap
     const foodToday = food.entriesOn(today).length;
-    nodes.push(h('div', { class: 'group sync-group' },
-      h('div', { class: 'row' }, h('span', { class: `sdot ${sync.stale ? 'warn' : 'ok'}` }),
-        h('span', { class: 'row-main' }, h('span', { class: 'row-label' }, 'Apple Health'),
-          h('span', { class: 'entry-sub' }, sync.last ? `Last sync ${agoText(sync.hours)}${sync.stale ? ` · over ${ctx.settings.health.stale_hours} h, run the Shortcut` : ''}` : 'Never synced. Settings, Apple Health shows how.'))),
-      h('button', { class: 'row', type: 'button', onclick: () => nav.go('today') }, h('span', { class: `sdot ${foodToday ? 'ok' : 'idle'}` }),
-        h('span', { class: 'row-main' }, h('span', { class: 'row-label' }, 'Food'), h('span', { class: 'entry-sub' }, foodToday ? `${foodToday} ${foodToday === 1 ? 'entry' : 'entries'} today` : 'Nothing logged today')),
-        h('span', { class: 'chev' }))));
+    const logRow = (label, text, onclick) => h('button', { class: 'row', type: 'button', onclick }, h('span', { class: `sdot ${text ? 'ok' : 'idle'}` }),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-label' }, label), h('span', { class: 'entry-sub' }, text || 'Not logged today')), h('span', { class: 'chev' }));
+    nodes.push(h('div', { class: 'stack' }, h('h2', { class: 'section-title' }, 'Logged today'), h('div', { class: 'group' },
+      trackersFor(season).filter((k) => k !== 'body').map((k) => logRow(TRACK[k].label, loggedText(k, today), () => TRACK[k].open(today))),
+      logRow('Food', foodToday ? `${foodToday} ${foodToday === 1 ? 'entry' : 'entries'}` : '', () => nav.go('today')))));
 
     el.replaceChildren(...nodes);
   }
@@ -175,13 +173,6 @@ export function createHomeView() {
   }
 
   return { el, title: 'Home', update: render, onShow: render };
-}
-
-function agoText(hours) {
-  if (hours === null) return 'never';
-  if (hours < 1) return 'less than an hour ago';
-  if (hours < 36) return `${Math.round(hours)} h ago`;
-  return `${Math.round(hours / 24)} days ago`;
 }
 
 export { TRACKER_LABEL };

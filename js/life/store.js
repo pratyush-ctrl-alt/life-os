@@ -8,13 +8,12 @@
 import { rpcCall, isFatal } from '../api.js';
 import * as food from '../store.js';
 import { uuid } from '../util.js';
-import { istParts, addDays } from './dates.js';
+import { istParts } from './dates.js';
 import { buildContext } from './engine.js';
-import { mergeSettings } from './model.js';
+import { mergeSettings, freshStartRecords } from './model.js';
 import { buildDemo } from './demo.js';
 
-const K = { live: 'life.live', queue: 'life.queue', demo: 'life.demo' };
-const HEALTH_DAYS = 400;
+const K = { live: 'life.live', queue: 'life.queue', demo: 'life.demo.manual' };
 
 const mem = {};
 const ls = {
@@ -29,7 +28,7 @@ const ls = {
 };
 
 let connKey = '';
-let data = { records: {}, health: { samples: [], runs: [] }, fetchedAt: 0 };
+let data = { records: {}, fetchedAt: 0 };
 let queue = [];
 let flushing = false;
 let flushAgain = false;
@@ -56,16 +55,16 @@ async function loadNamespace() {
   lastFail = false; lastError = ''; needsSchema = false;
   if (isDemo()) {
     queue = [];
-    data = ls.get(K.demo, null) ?? { records: {}, health: { samples: [], runs: [] }, fetchedAt: 0, pendingDemo: true };
+    data = ls.get(K.demo, null) ?? { records: {}, fetchedAt: 0, pendingDemo: true };
     if (data.pendingDemo) {
       try {
-        const tpl = await (await fetch('seed/2026-12-december.json')).json();
+        const tpl = await (await fetch('seed/demo-season.json')).json();
         data = buildDemo(tpl, today());
         ls.set(K.demo, data);
       } catch (e) { console.error(e); }
     }
   } else {
-    data = ls.get(K.live, { records: {}, health: { samples: [], runs: [] }, fetchedAt: 0 });
+    data = ls.get(K.live, { records: {}, fetchedAt: 0 });
     queue = ls.get(K.queue, []);
   }
   emit('data');
@@ -74,6 +73,7 @@ async function loadNamespace() {
 }
 
 export function init() {
+  try { localStorage.removeItem('life.demo'); } catch { /* ignore */ } // the old December sample data
   const c = conn();
   connKey = `${c.url}|${c.token}`;
   loadNamespace();
@@ -98,7 +98,6 @@ export const all = () => Object.values(data.records).filter((r) => !r.deleted);
 export const list = (kind, pred = () => true) => all().filter((r) => r.kind === kind && pred(r));
 export const get = (id) => (data.records[id] && !data.records[id].deleted ? data.records[id] : null);
 export const settings = () => mergeSettings(get('settings'));
-export const health = () => data.health;
 
 /** The engine context for today (cached until anything changes). */
 export function context(day = today()) {
@@ -107,7 +106,6 @@ export function context(day = today()) {
   const ctx = buildContext({
     records: all(),
     food: { entries: food.allEntries(), settings: food.getSettings() },
-    health: data.health,
     today: day,
   });
   ctxCache = { key, ctx };
@@ -141,6 +139,22 @@ export function remove(id) {
   if (cur) saveMany([{ ...cur, deleted: true }]);
 }
 export const newId = () => uuid();
+export const removeMany = (recs) => saveMany(recs.map((r) => ({ ...r, deleted: true })));
+
+/**
+ * Start fresh: soft-delete every season, goal, task, log, check-in and note. Settings and food stay.
+ * Reads the database first, so nothing this phone has not seen yet is left behind; throws if it cannot.
+ */
+export async function startFresh() {
+  if (!isDemo()) {
+    await sync();
+    const st = syncStatus();
+    if (st.kind !== 'saved') throw new Error(st.error || 'The database is not in sync yet. Try again in a moment.');
+  }
+  const recs = freshStartRecords(all());
+  if (recs.length) removeMany(recs);
+  return recs.length;
+}
 
 // ---- sync -------------------------------------------------------------------------------------------
 export function syncStatus() {
@@ -192,14 +206,12 @@ export async function refresh() {
   refreshing = true;
   emit('sync');
   try {
-    const from = addDays(today(), -HEALTH_DAYS);
-    const [res, h] = await Promise.all([rpcCall(conn(), 'life_list'), rpcCall(conn(), 'life_health_list', { p_from: from })]);
+    const res = await rpcCall(conn(), 'life_list');
     const pending = new Set(queue.map((o) => o.row.id));
     const next = {};
     for (const id of pending) if (data.records[id]) next[id] = data.records[id]; // unsynced local edits win
     for (const row of res.records ?? []) if (!pending.has(row.id)) next[row.id] = fromRow(row);
     data.records = next;
-    data.health = { samples: (h.samples ?? []).map((s) => ({ ...s, value: s.value === null ? null : Number(s.value) })), runs: h.runs ?? [] };
     data.fetchedAt = Date.now();
     needsSchema = false; lastFail = false; lastError = '';
     persist();
@@ -219,11 +231,6 @@ export async function sync() {
 }
 
 // ---- online-only calls (Settings) ---------------------------------------------------------------------
-export async function ingestKey(rotate = false) {
-  if (isDemo()) return 'demo-key-connect-your-database-first';
-  const r = await rpcCall(conn(), 'life_ingest_key', { p_rotate: rotate });
-  return r.key;
-}
 export const pushState = () => rpcCall(conn(), 'life_push_state');
 export const pushSubscribe = (sub, device) => rpcCall(conn(), 'life_push_subscribe', { p_sub: sub, p_device: device });
 export const pushUnsubscribe = (endpoint) => rpcCall(conn(), 'life_push_unsubscribe', { p_endpoint: endpoint });

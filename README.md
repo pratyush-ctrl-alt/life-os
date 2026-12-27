@@ -2,17 +2,19 @@
 
 One home-screen web app that shows, every week, how life is going (a **Life Score** from 0 to 100) and how this season's goals are moving, with logging fast enough to do daily. It is built from the calorie tracker's code ([calorie-tracker](https://github.com/pratyush-ctrl-alt/calorie-tracker), which is left untouched) and shares its database, so food logged in either app shows in both.
 
-**Nothing is hard-coded.** Seasons (any dates, any length), goals, targets, tracker standards, Life Score weights, tasks, reminder times, the check-in time and the sleep cut-off are all records, edited inside the app. The December 2026 season is a data file ([`seed/2026-12-december.json`](seed/2026-12-december.json)) loaded with one tap, not code.
+**Nothing is hard-coded.** Seasons (any dates, any length), goals, targets, tracker standards, Life Score weights, tasks, reminder times, the check-in time and the sleep cut-off are all records, edited inside the app. The app starts empty: you create your first season in it. ([`seed/demo-season.json`](seed/demo-season.json) is sample data for Demo mode only.)
+
+**Everything is logged by hand.** There is no Apple Health or Shortcuts connection.
 
 ## Screens
 
 Tabs: **Home · Food · (+) Log · Trends · Season**. Settings opens from Season.
 
-- **Home:** this week's Life Score (so far), last week's and the change, a sparkline; one bar per part of the score with its weight; every goal with a Monday–Sunday strip (a day fills when it hits its threshold) and a volume bar ("375 of 420 min"); today's tasks (tap to tick); Apple Health and Food sync status. From the check-in time on Sunday until it is done, the **check-in card** comes first.
+- **Home:** this week's Life Score (so far), last week's and the change, a sparkline; one bar per part of the score with its weight; every goal with a Monday–Sunday strip (a day fills when it hits its threshold) and a volume bar ("375 of 420 min"); today's tasks (tap to tick); what is logged today, with one tap to fill a gap. From the check-in time on Sunday until it is done, the **check-in card** comes first.
 - **Food:** the calorie tracker's screens, unchanged: Diary, Add (Describe, Photo, Saved, Manual, Paste), Trends, My Items.
-- **(+) Log:** a grid of quick-log tiles, one per by-hand target (GMAT minutes, family time) with preset buttons, plus Food, Note and "Fix a night". A date pill back-fills any past day. Tasks for that day can be ticked here too.
+- **(+) Log:** a grid of quick-log tiles: Sleep, Workout, Body (and Steps if on), one per goal with its own log, plus Food and Note. A date pill back-fills any past day. Tasks for that day can be ticked here too.
 - **Trends:** Life Score by week with markers wherever a target, standard or weight changed or a check-in happened (tap for the reason); each part of the score over time; a targets-by-week grid.
-- **Season:** the season overview; goals and targets with their current and scheduled versions; tracker standards; weights; tasks and reminders; the timeline of check-ins, changes (with reasons) and notes; past seasons (read-only); New season (copy the last one, start blank, or load a file).
+- **Season:** the season overview; goals and targets with their current and scheduled versions; tracker standards; weights; tasks and reminders; the timeline of check-ins, changes (with reasons) and notes; past seasons (read-only); New season (copy the last one or start blank); delete a season.
 
 Look: the calorie tracker's v3 design, with Rohan's light theme (warm paper, white cards, Hanken Grotesk and Space Grotesk), his week strip and quick-log grid. Light, dark, or follow the phone (Settings, Appearance). No points, streaks or rewards.
 
@@ -22,21 +24,32 @@ Three layers: **trackers** (permanent: Food, Training, Sleep, Body composition, 
 
 - **One weekly scoring rule** for every target and standard ([`js/life/score.js`](js/life/score.js)): days term = days that hit the day threshold ÷ days minimum; volume term = week total ÷ weekly volume; score = the average of the terms that apply, each capped at 100%. GMAT on 3 days and 6 h against 4 days and 7 h scores (75% + 86%) ÷ 2 = 80%; 7 h crammed into 2 days scores 75% (both in the tests).
 - **Season goals score:** goal = average of its targets; buckets Main quest 50, Arcs 35, Routines 15 (editable) shared among their goals; an empty bucket drops out.
-- **Life Score:** weighted sum of Season goals, each tracker and Tasks. December defaults: goals 40, food 20, training 20, sleep 15, body 5, **tasks 0**. Weights must total 100 and every tracker that is on keeps its floor (5); the editor will not save otherwise.
-- **Missing data is not failure:** a health part with no Shortcut run covering the week shows "no data" and its weight is shared out; a synced week with zero workouts scores 0. Body composition uses the latest InBody scan in the season and is skipped until there is one.
+- **Life Score:** weighted sum of Season goals, each tracker and Tasks. Defaults: goals 40, food 20, training 20, sleep 15, body 5, **tasks 0**. Weights must total 100 and every tracker that is on keeps its floor (5); the editor will not save otherwise.
+- **Missing data is not failure:** a week with no sleep (or steps) logged at all shows "not logged" and its weight is shared out; once one night is logged, the nights you skipped count as missed. A week with no workouts scores 0, like any goal. Body composition uses the latest body fat logged in the season and is skipped until there is one.
 - **Week counts** when the Main quest's days minimum is met and the season goals score is at least 80% (editable per season).
-- **Versions, not edits:** changing a target, standard or weights makes a new version from a chosen Monday with a required reason. Changes made during a week start next week. Past weeks always use the version that applied then. The Main quest can be reduced, never set to zero.
+- **Versions, not edits:** changing a target, standard or weights makes a new version from a chosen Monday with a required reason. Changes made during a week start next week; a draft season is set up from its first week, and a brand-new target may start this week. Past weeks always use the version that applied then. The Main quest can be reduced, never set to zero.
 - **Seasons are dynamic:** any start and end date; only one live season can cover a date. Weeks run Monday to Sunday (IST); a week cut short by a season boundary scales its targets by days-in-season ÷ 7, and a week straddling two seasons belongs to the one holding most of its days.
 
 ## Data sources
 
 1. **Food:** the calorie tracker's own tables (`plate_*`). A day counts when food is logged and calories are within the target ± band from Food settings.
-2. **Apple Health** through an iOS Shortcut that runs every morning and posts the last 3 days to `POST /api/health-ingest` with its own write-only key ([HEALTH_SHORTCUT.md](HEALTH_SHORTCUT.md)). Re-sending the same samples never duplicates them. A gym session recorded by both Apple Workout and Heavy is merged into one session. A night counts for "lights out by 23:00" when sleep starts by the cut-off (default 23:30, Settings); "Fix a night" overrides one night by hand.
-3. **Manual logs** for targets with no automatic source, through the same offline queue as food.
+2. **Trackers, by hand** ([`js/life/manual.js`](js/life/manual.js)), stored as `log` records, so no database change was needed:
+
+   | You enter | Values | Used for |
+   |---|---|---|
+   | Sleep, once a day | hours and minutes slept, under the day you woke up | nights that reach the standard's hours (default 7 h on 5 nights) |
+   | Workout, any number a day | type, minutes, optional note | sessions and minutes |
+   | Body, when measured | body fat %, weight, lean mass (any of them) | body fat only; the rest is a record |
+   | Steps (tracker off by default) | the day's count | days that reach the standard |
+
+   Sleep stages, bedtime and sleep quality are not recorded.
+3. **Goal logs:** amounts (minutes, pages, anything) for targets with their own log, through the same offline queue as food.
+
+**Start fresh** (Settings) clears every season, goal, task, log, check-in and note, and keeps settings and food. It is a soft delete: the rows stay in the database, marked deleted.
 
 ## Notifications
 
-Web push from the Worker, no Apple Reminders: the weekly check-in (default Sunday 10:00 plus an optional second reminder), task reminders (each task's own time; Medicines is seeded at 22:30), and an optional mid-week pace nudge. A Cloudflare Cron Trigger checks every 5 minutes what is due (in IST), and each reminder is sent once. The push keys are made by the Worker on first use and kept in the database, so there is nothing to generate by hand. Settings shows the last delivered notification and has **Send test**. iPhone needs iOS 16.4+ and the app opened from its Home Screen icon.
+Web push from the Worker, no Apple Reminders: the weekly check-in (default Sunday 10:00 plus an optional second reminder), task reminders (each task's own time), and an optional mid-week pace nudge. A Cloudflare Cron Trigger checks every 5 minutes what is due (in IST), and each reminder is sent once. The push keys are made by the Worker on first use and kept in the database, so there is nothing to generate by hand. Settings shows the last delivered notification and has **Send test**. iPhone needs iOS 16.4+ and the app opened from its Home Screen icon.
 
 ## How it is built
 
@@ -44,7 +57,7 @@ Web push from the Worker, no Apple Reminders: the weekly check-in (default Sunda
 - **Hosting:** a Cloudflare Worker with static assets ([`worker.js`](worker.js), [`wrangler.jsonc`](wrangler.jsonc)); server routes in [`server/`](server/).
 - **Database:** the same Supabase project as the calorie tracker. [`supabase/life-schema.sql`](supabase/life-schema.sql) only **adds** `life_*` tables and functions, locked behind the same token as `plate_*`.
 - **Never lose an entry:** every write goes to a local queue first, then to the database; screens render from a local cache.
-- **Tests:** `npm test` (Node's built-in runner). Pure functions for scoring, week maths, versions, dedupe, sleep nights, tasks, reminders and push encryption are tested, and both SQL files are tested against a real throwaway PostgreSQL.
+- **Tests:** `npm test` (Node's built-in runner). Pure functions for scoring, week maths, versions, manual entries, tasks, reminders and push encryption are tested, and both SQL files are tested against a real throwaway PostgreSQL.
 
 **Framework:** I kept plain JavaScript rather than moving to React. The Food screens (the bulk of the code) work unchanged only because nothing had to be ported; the same scoring modules run in the browser and in the Worker's reminder job without a bundler; and there is still no build step to break a deploy. The cost is more hand-written DOM code in the new screens. Worth revisiting if the app grows well past its current size.
 

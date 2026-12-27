@@ -65,17 +65,6 @@ export function istParts(now = new Date()) {
   return { date, minutes, time: minToHm(minutes), weekday: weekday(date) };
 }
 
-/**
- * An ISO timestamp (any offset, e.g. Shortcuts' "2026-11-29T23:10:00+05:30") as an IST calendar
- * date and minutes after that date's midnight. Returns null for anything unparseable.
- */
-export function toIst(iso) {
-  const t = Date.parse(String(iso ?? ''));
-  if (!Number.isFinite(t)) return null;
-  const p = istParts(new Date(t));
-  return { date: p.date, minutes: p.minutes, ms: t };
-}
-
 export function fmtDay(s) {
   const d = utc(s);
   return `${WEEKDAYS[weekday(s)]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;

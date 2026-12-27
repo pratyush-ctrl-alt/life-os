@@ -11,8 +11,8 @@
 //   weights         { season_id, effective_week, weights: {goals, food, training, sleep, body, steps, tasks}, floors: {...}, buckets: {main_quest, arc, routine}, reason, initial }
 //   task            { season_id (null = every season), name, schedule: {type:'daily'|'days'|'weekly', days:[0..6]}, reminder_time, supports_goal_id, active, sort }
 //   task_done       { task_id, date }                     id = task_id + ':' + date
-//   log             { target_id, date, amount, note }
-//   override        { metric, date, value }               id = metric + ':' + date (manual fix for an automatic day)
+//   log             { target_id, date, amount, note } for a season target, or { metric, date, ... } for
+//                   sleep, workouts, body and steps (see manual.js)
 //   checkin         { season_id, week_start, went_right, went_wrong, messed_up, completed_at, late, snapshot }   id = 'checkin:' + week_start
 //   note            { date, text, goal_id }
 //   settings        id 'settings': see DEFAULT_SETTINGS
@@ -20,7 +20,7 @@
 import { addDays, weekStart, nextWeekStart, daysBetween, isYmd, hmToMin } from './dates.js';
 import { BUCKETS } from './score.js';
 
-export const KINDS = ['season', 'goal', 'target', 'target_version', 'standard', 'weights', 'task', 'task_done', 'log', 'override', 'checkin', 'note', 'settings'];
+export const KINDS = ['season', 'goal', 'target', 'target_version', 'standard', 'weights', 'task', 'task_done', 'log', 'checkin', 'note', 'settings'];
 
 export const TRACKERS = ['food', 'training', 'sleep', 'body', 'steps'];
 export const TRACKER_LABEL = { food: 'Food', training: 'Training', sleep: 'Sleep', body: 'Body composition', steps: 'Steps' };
@@ -33,19 +33,17 @@ export const METRICS = {
   'food.logged': { label: 'Food logged (day counts)', unit: 'days', tracker: 'food', boolean: true },
   'training.sessions': { label: 'Training sessions', unit: 'sessions', tracker: 'training' },
   'training.minutes': { label: 'Training minutes', unit: 'min', tracker: 'training' },
-  'sleep.asleep_by': { label: 'Asleep by the cut-off (night counts)', unit: 'nights', tracker: 'sleep', boolean: true },
-  'sleep.hours': { label: 'Hours asleep', unit: 'h', tracker: 'sleep' },
+  'sleep.hours': { label: 'Hours slept', unit: 'h', tracker: 'sleep' },
   'steps.count': { label: 'Steps', unit: 'steps', tracker: 'steps' },
 };
-/** The metric each tracker's standard is scored on. Body composition is scored on its latest scan instead. */
-export const TRACKER_METRIC = { food: 'food.calorie_day', training: 'training.sessions', sleep: 'sleep.asleep_by', steps: 'steps.count' };
+/** The metric each tracker's standard is scored on. Body composition is scored on its latest measurement instead. */
+export const TRACKER_METRIC = { food: 'food.calorie_day', training: 'training.sessions', sleep: 'sleep.hours', steps: 'steps.count' };
 
 export const DEFAULT_SETTINGS = {
   theme: 'system',
   // Weekly check-in: weekday (Mon 0 ... Sun 6) and time it becomes due; optional second reminder.
   checkin: { day: 6, time: '10:00', followup: '20:00' },
   push: { checkin: true, tasks: true, pace: true, pace_day: 3, pace_time: '19:00' },
-  health: { shortcut_time: '08:00', stale_hours: 36, sleep_cutoff: '23:30', min_workout_min: 15 },
 };
 
 export function mergeSettings(rec) {
@@ -107,13 +105,38 @@ export const seasonState = (s, today) => (s.status === 'draft' ? 'draft' : today
 
 /**
  * The earliest week a new version may take effect. Changes made during a week start next week, so a
- * bad Tuesday cannot lower the bar; a season that has not started yet can be set up from its first week.
+ * bad Tuesday cannot lower the bar; a draft, or a season that has not started yet, can be set up from
+ * its first week. A target that is new (isNew) lowers no bar, so it may start this week.
  */
-export function earliestEffectiveWeek(season, today) {
-  const next = nextWeekStart(today);
+export function earliestEffectiveWeek(season, today, { isNew = false } = {}) {
   const first = weekStart(season.start);
-  return today < season.start ? (first > weekStart(today) ? first : next) : next;
+  if (season.status === 'draft' || today < season.start) return first;
+  return isNew ? weekStart(today) : nextWeekStart(today);
 }
+
+/** The first of a month and its last day, for a new season: this month in its first week, else the next. */
+export function suggestSeasonDates(today) {
+  let [y, m, d] = today.split('-').map(Number);
+  if (d > 7) { m++; if (m > 12) { m = 1; y++; } }
+  const start = `${y}-${String(m).padStart(2, '0')}-01`;
+  const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  return { start, end, name: `${MONTHS_LONG[m - 1]} ${y}` };
+}
+const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// ---- clearing ------------------------------------------------------------------------------------------
+
+/** A season and everything that only makes sense with it. Every-season tasks and tracker logs stay. */
+export function seasonRecords(season, all) {
+  const ids = new Set([season.id]);
+  const add = (kind, key) => { for (const r of all) if (r.kind === kind && ids.has(r[key])) ids.add(r.id); };
+  add('goal', 'season_id'); add('target', 'goal_id'); add('target_version', 'target_id'); add('log', 'target_id');
+  add('standard', 'season_id'); add('weights', 'season_id'); add('checkin', 'season_id');
+  add('task', 'season_id'); add('task_done', 'task_id');
+  return all.filter((r) => ids.has(r.id));
+}
+/** What "Start fresh" clears: everything set up or logged in Life OS except the app's own settings. */
+export const freshStartRecords = (all) => all.filter((r) => r.kind !== 'settings');
 
 /** Check weights before saving. Returns a list of plain-English problems (empty = fine). */
 export function checkWeights(weights, floors, trackersOn) {
