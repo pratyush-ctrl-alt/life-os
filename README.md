@@ -2,7 +2,7 @@
 
 One home-screen web app that shows, every week, how life is going (a **Life Score** from 0 to 100) and how this season's goals are moving, with logging fast enough to do daily. It is built from the calorie tracker's code ([calorie-tracker](https://github.com/pratyush-ctrl-alt/calorie-tracker), which is left untouched) and shares its database, so food logged in either app shows in both.
 
-**Nothing is hard-coded.** Seasons (any dates, any length), goals, targets, tracker standards, Life Score weights, tasks, reminder times, the check-in time and the sleep cut-off are all records, edited inside the app. The app starts empty: you create your first season in it. ([`seed/demo-season.json`](seed/demo-season.json) is sample data for Demo mode only.)
+**Nothing is hard-coded.** Seasons (any dates, any length), goals, targets, tracker standards, Life Score weights, tasks, reminder times and the check-in time are all records, edited inside the app. The app starts empty: you create your first season in it. ([`seed/demo-season.json`](seed/demo-season.json) is sample data for Demo mode only.)
 
 **Everything is logged by hand.** There is no Apple Health or Shortcuts connection.
 
